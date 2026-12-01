@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX } from '../../context/SidebarWidthContext';
+import { useAssistanceRequests } from '../../context/AssistanceRequestsContext';
 import {
   Shield,
   Radio,
@@ -23,6 +24,7 @@ const ICON_ONLY_THRESHOLD = 210;
 
 export function Sidebar({ isOpen, onClose }) {
   const { user, logout, isAdmin, isCitizen } = useAuth();
+  const { requests } = useAssistanceRequests();
   const { width, setWidth, collapsed, toggleCollapsed, effectiveWidth } = useSidebarWidth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -217,18 +219,26 @@ export function Sidebar({ isOpen, onClose }) {
           <nav className="sidebar-nav" aria-label="Role Navigation">
             {navLinks.map((link) => {
               const active = isActive(link.path);
+              const isAssistanceLink = isCitizen && link.path === '/citizen/assistance';
               return (
                 <Link
                   key={link.path}
                   to={link.path}
                   className={`sidebar-nav-link${active ? ' active' : ''}${collapsed ? ' sidebar-nav-link--icon-only' : ''}`}
                   aria-current={active ? 'page' : undefined}
-                  aria-label={link.name}
+                  aria-label={isAssistanceLink && requests.length > 0
+                    ? `${link.name} (${requests.length} requests)`
+                    : link.name}
                   title={collapsed ? link.name : undefined}
                   onClick={onClose}
                 >
                   <span className="sidebar-link-icon" aria-hidden="true">
                     {link.icon}
+                    {isAssistanceLink && requests.length > 0 && (
+                      <span className="sidebar-assistance-count" aria-hidden="true">
+                        {requests.length}
+                      </span>
+                    )}
                   </span>
                   {!collapsed && (
                     <span className="sidebar-link-text">{link.name}</span>

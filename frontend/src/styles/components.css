@@ -334,12 +334,34 @@
 }
 
 .sidebar-link-icon {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   color: #6b5a52;
   transition: transform 0.15s ease;
+}
+
+.sidebar-assistance-count {
+  position: absolute;
+  top: -8px;
+  right: -11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  box-sizing: border-box;
+  z-index: 1;
 }
 
 .sidebar-nav-link svg,

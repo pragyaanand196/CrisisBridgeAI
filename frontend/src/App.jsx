@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { WebSocketProvider } from './context/WebSocketContext';
+import { AssistanceRequestsProvider } from './context/AssistanceRequestsContext';
 import { Shield } from 'lucide-react';
 import { SidebarWidthProvider, useSidebarWidth } from './context/SidebarWidthContext';
 
@@ -193,10 +194,11 @@ export function App() {
       <NotificationProvider>
         <WebSocketProvider>
           <AuthProvider>
-            {/* Global Abstract Floating-Gradient Background System */}
-            <AbstractGradientBackground />
+            <AssistanceRequestsProvider>
+              {/* Global Abstract Floating-Gradient Background System */}
+              <AbstractGradientBackground />
 
-            <Routes>
+              <Routes>
               {/* Authentication-First Entry Routes (Unauthenticated Layout) */}
               <Route path="/" element={<AuthGate />} />
               <Route path="/login" element={<AuthGate />} />
@@ -355,7 +357,8 @@ export function App() {
                   </ProtectedRoute>
                 }
               />
-            </Routes>
+              </Routes>
+            </AssistanceRequestsProvider>
           </AuthProvider>
         </WebSocketProvider>
       </NotificationProvider>

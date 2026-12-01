@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import { useWebSocket } from '../context/WebSocketContext';
+import { useAssistanceRequests } from '../context/AssistanceRequestsContext';
 import { AssistanceModal } from '../components/citizen/AssistanceModal';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import {
@@ -22,10 +23,9 @@ export function CitizenAssistanceRequests() {
   const { user } = useAuth();
   const { addToast } = useNotification();
   const { subscribe } = useWebSocket();
-
-  const [requests, setRequests] = useState([]);
+  const { requests, loading, error, refreshRequests, addRequest } = useAssistanceRequests();
   const [warnings, setWarnings] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [warningsLoading, setWarningsLoading] = useState(true);
 
   // Assistance verification feedback inputs per request
   const [verificationNotes, setVerificationNotes] = useState({});
@@ -35,57 +35,42 @@ export function CitizenAssistanceRequests() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalLoading, setModalLoading] = useState(false);
 
-  const loadRequests = useCallback(async () => {
-    try {
-      const [myReqs, activeWarns] = await Promise.all([
-        api.getMyAssistanceRequests().catch(() => []),
-        api.getCitizenActiveWarnings().catch(() => [])
-      ]);
-      // Sort newest first by id or created_at
-      const sorted = (myReqs || []).slice().sort((a, b) => b.id - a.id);
-      setRequests(sorted);
-      setWarnings(activeWarns || []);
-    } catch (err) {
-      console.error('Failed to load assistance requests:', err);
-      addToast('Could not load assistance requests.', 'warning');
-    } finally {
-      setLoading(false);
-    }
-  }, [addToast]);
-
   useEffect(() => {
     document.title = 'Emergency Assistance Requests | CrisisBridge AI';
     return () => { document.title = 'CrisisBridge AI'; };
   }, []);
 
   useEffect(() => {
-    loadRequests();
+    let active = true;
+    api.getCitizenActiveWarnings()
+      .then((activeWarnings) => {
+        if (active) setWarnings(Array.isArray(activeWarnings) ? activeWarnings : []);
+      })
+      .catch((err) => {
+        console.error('Failed to load active warnings:', err);
+        if (active) addToast('Could not load active warnings.', 'warning');
+      })
+      .finally(() => {
+        if (active) setWarningsLoading(false);
+      });
 
-    // Subscribe to live events for real-time reactive updates
-    const unsubCreated = subscribe('ASSISTANCE_REQUEST_CREATED', () => loadRequests());
     const unsubAck = subscribe('ASSISTANCE_ACKNOWLEDGED', (data) => {
-      loadRequests();
       if (data && (!data.citizen_id || (user && data.citizen_id === user.id))) {
         addToast(data.message || 'Your emergency assistance request has been acknowledged by disaster authorities.', 'info', 8000);
       }
     });
     const unsubDisp = subscribe('ASSISTANCE_DISPATCHED', (data) => {
-      loadRequests();
       if (data && (!data.citizen_id || (user && data.citizen_id === user.id))) {
         addToast(`Rescue Unit Dispatched: ${data.dispatched_unit_notes || 'Response Team'}. Please confirm when assistance arrives.`, 'warning', 10000);
       }
     });
-    const unsubVerif = subscribe('ASSISTANCE_VERIFIED', () => loadRequests());
-    const unsubStatus = subscribe('ASSISTANCE_STATUS_UPDATED', () => loadRequests());
 
     return () => {
-      unsubCreated();
+      active = false;
       unsubAck();
       unsubDisp();
-      unsubVerif();
-      unsubStatus();
     };
-  }, [loadRequests, subscribe, addToast, user]);
+  }, [subscribe, addToast, user]);
 
   // Handle citizen arrival verification
   const handleVerifyAssistanceArrival = async (requestId, arrived) => {
@@ -102,7 +87,7 @@ export function CitizenAssistanceRequests() {
       } else {
         addToast('Feedback logged: Disaster command center notified that assistance has not reached you yet.', 'warning', 8000);
       }
-      loadRequests();
+      await refreshRequests();
     } catch (err) {
       addToast(err.message || 'Failed to submit verification.', 'danger');
     } finally {
@@ -114,7 +99,8 @@ export function CitizenAssistanceRequests() {
   const handleSubmitNewAssistance = async (payload) => {
     setModalLoading(true);
     try {
-      await api.requestAssistance(payload);
+      const createdRequest = await api.requestAssistance(payload);
+      addRequest(createdRequest);
       // Secondary warning response logger
       if (payload.warning_id) {
         api.submitCitizenResponse({
@@ -126,7 +112,9 @@ export function CitizenAssistanceRequests() {
       }
       addToast('Emergency assistance request submitted to disaster command center!', 'success', 9000);
       setIsModalOpen(false);
-      await loadRequests();
+      if (!(await refreshRequests())) {
+        addToast('Your request was submitted, but the latest request list could not be refreshed.', 'warning');
+      }
     } catch (err) {
       addToast(err.message || 'Failed to dispatch assistance request.', 'danger');
     } finally {
@@ -144,13 +132,13 @@ export function CitizenAssistanceRequests() {
     }
   };
 
-  if (loading) {
+  if (loading || warningsLoading) {
     return <LoadingSpinner text="Loading your emergency assistance requests..." fullPage />;
   }
 
   // Dynamic Summary Metrics
   const totalRequests = requests.length;
-  const pendingCount = requests.filter((r) => r.status !== 'Resolved').length;
+  const pendingCount = requests.filter((r) => r.status === 'Pending').length;
   const resolvedCount = requests.filter((r) => r.status === 'Resolved').length;
 
   // Active warning for default modal association
@@ -226,7 +214,17 @@ export function CitizenAssistanceRequests() {
       </div>
 
       {/* ── Requests List or Clean Empty State ── */}
-      {requests.length === 0 ? (
+      {error && (
+        <div className="citizen-assistance-error-banner" role="alert">
+          <span>
+            Unable to load your emergency assistance requests. {error.message || 'Please try again.'}
+          </span>
+          <button type="button" className="btn btn-outline" onClick={refreshRequests}>
+            Retry
+          </button>
+        </div>
+      )}
+      {requests.length === 0 && !error ? (
         <div className="assistance-empty-card" role="region" aria-label="No Requests Found">
           <div className="assistance-empty-icon-box" aria-hidden="true">
             <LifeBuoy size={44} color="#8b3a2b" />
@@ -244,7 +242,7 @@ export function CitizenAssistanceRequests() {
             <span>Request Emergency Assistance</span>
           </button>
         </div>
-      ) : (
+      ) : requests.length > 0 ? (
         <div className="assistance-requests-stack" role="feed" aria-label="Submitted Emergency Requests List">
           {requests.map((req) => {
             const isPending = req.status === 'Pending';
@@ -465,7 +463,7 @@ export function CitizenAssistanceRequests() {
             );
           })}
         </div>
-      )}
+      ) : null}
 
       {/* ── Request Emergency Assistance Modal (Reusable Component) ── */}
       <AssistanceModal

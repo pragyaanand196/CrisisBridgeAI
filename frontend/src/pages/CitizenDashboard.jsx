@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
@@ -10,19 +10,12 @@ import { LocationPicker } from '../components/common/LocationPicker';
 import { Modal } from '../components/common/Modal';
 import { BackButton } from '../components/common/BackButton';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
-import { Badge } from '../components/common/Badge';
 import {
   ShieldCheck,
   MapPin,
-  Phone,
-  HeartPulse,
-  RefreshCw,
   Edit3,
   AlertTriangle,
-  CheckCircle2,
-  Truck,
-  Clock,
-  Radio
+  CheckCircle2
 } from 'lucide-react';
 
 export function CitizenDashboard() {
@@ -30,10 +23,8 @@ export function CitizenDashboard() {
   const { addToast } = useNotification();
   const { subscribe } = useWebSocket();
   const location = useLocation();
-  const navigate = useNavigate();
 
   const [warnings, setWarnings] = useState([]);
-  const [myAssistanceRequests, setMyAssistanceRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [respondingState, setRespondingState] = useState({});
 
@@ -44,10 +35,6 @@ export function CitizenDashboard() {
     }
   }, [location.state, addToast]);
 
-  // Assistance verification feedback inputs per request
-  const [verificationNotes, setVerificationNotes] = useState({});
-  const [verifyingState, setVerifyingState] = useState({});
-
   // Location update modal state
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [pendingLocation, setPendingLocation] = useState(null);
@@ -55,18 +42,14 @@ export function CitizenDashboard() {
 
   const loadCitizenData = useCallback(async () => {
     try {
-      const [warns, myHelp] = await Promise.all([
-        api.getCitizenActiveWarnings().catch(() => []),
-        user ? api.getMyAssistanceRequests().catch(() => []) : Promise.resolve([])
-      ]);
+      const warns = await api.getCitizenActiveWarnings().catch(() => []);
       setWarnings(warns || []);
-      setMyAssistanceRequests(myHelp || []);
     } catch (err) {
       console.error('Failed to load citizen alerts:', err);
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, []);
 
   useEffect(() => {
     loadCitizenData();
@@ -74,30 +57,22 @@ export function CitizenDashboard() {
     // Subscribe to live events
     const unsubWarn = subscribe('WARNING_DISTRIBUTED', () => loadCitizenData());
     const unsubCancel = subscribe('WARNING_CANCELLED', () => loadCitizenData());
-    const unsubHelp = subscribe('ASSISTANCE_REQUEST_CREATED', () => loadCitizenData());
     const unsubAck = subscribe('ASSISTANCE_ACKNOWLEDGED', (data) => {
-      loadCitizenData();
       if (data && (!data.citizen_id || (user && data.citizen_id === user.id))) {
         addToast(data.message || 'Your emergency assistance request has been acknowledged by disaster authorities.', 'info', 8000);
       }
     });
     const unsubDisp = subscribe('ASSISTANCE_DISPATCHED', (data) => {
-      loadCitizenData();
       if (data && (!data.citizen_id || (user && data.citizen_id === user.id))) {
         addToast(`Rescue Unit Dispatched: ${data.dispatched_unit_notes || 'Response Team'}. Please confirm when assistance arrives.`, 'warning', 10000);
       }
     });
-    const unsubVerif = subscribe('ASSISTANCE_VERIFIED', () => loadCitizenData());
-    const unsubStatus = subscribe('ASSISTANCE_STATUS_UPDATED', () => loadCitizenData());
 
     return () => {
       unsubWarn();
       unsubCancel();
-      unsubHelp();
       unsubAck();
       unsubDisp();
-      unsubVerif();
-      unsubStatus();
     };
   }, [loadCitizenData, subscribe, addToast, user]);
 
@@ -131,36 +106,9 @@ export function CitizenDashboard() {
         feedback_notes: `Need ${payload.category} assistance for ${payload.headcount} people at ${payload.location_description}`
       }).catch(() => { });
 
-      setRespondingState((prev) => ({
-        ...prev,
-        [payload.warning_id]: 'HELP REQUESTED'
-      }));
       addToast('Emergency assistance request dispatched to rescue teams!', 'danger', 10000);
-      loadCitizenData();
     } catch (err) {
       addToast(err.message || 'Failed to dispatch assistance request.', 'danger');
-    }
-  };
-
-  const handleVerifyAssistanceArrival = async (requestId, arrived) => {
-    const notes = verificationNotes[requestId] || '';
-    setVerifyingState((prev) => ({ ...prev, [requestId]: true }));
-    try {
-      await api.verifyAssistanceArrival(requestId, {
-        assistance_arrived: arrived,
-        citizen_feedback_notes: notes
-      });
-
-      if (arrived) {
-        addToast('Arrival verified: You confirmed emergency assistance has reached your location.', 'success', 8000);
-      } else {
-        addToast('Feedback logged: Disaster command center notified that assistance has not reached you yet.', 'warning', 8000);
-      }
-      loadCitizenData();
-    } catch (err) {
-      addToast(err.message || 'Failed to submit verification.', 'danger');
-    } finally {
-      setVerifyingState((prev) => ({ ...prev, [requestId]: false }));
     }
   };
 
@@ -306,215 +254,6 @@ export function CitizenDashboard() {
               </p>
             </div>
           </div>
-        )}
-
-        {/* Emergency Assistance Request Tracker (if citizen has requested help) */}
-        {myAssistanceRequests.length > 0 && (
-          <section className="citizen-requests-section" aria-label="Your Emergency Assistance Requests">
-            <div className="citizen-section-heading-row">
-              <HeartPulse size={20} color="#8b3a2b" />
-              <h3 className="citizen-section-title">
-                Emergency Assistance Requests ({myAssistanceRequests.length})
-              </h3>
-            </div>
-
-            <div className="citizen-requests-list">
-              {myAssistanceRequests.map((req) => {
-                const isDispatched = req.status === 'Dispatched';
-                const isAcknowledged = req.status === 'Acknowledged';
-                const isPending = req.status === 'Pending';
-                const isResolved = req.status === 'Resolved';
-                const hasVerifiedArrived = req.citizen_verification_status === 'Assistance Arrived';
-                const hasVerifiedNotArrived = req.citizen_verification_status === 'Assistance Not Arrived';
-
-                return (
-                  <div
-                    key={req.id}
-                    className="citizen-request-card"
-                    style={{
-                      borderLeft: isResolved
-                        ? '4px solid var(--status-stable, #10b981)'
-                        : isDispatched
-                          ? '4px solid var(--color-terracotta, #8b3a2b)'
-                          : isAcknowledged
-                            ? '4px solid #732f22'
-                            : '4px solid var(--status-warning, #d97706)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: 4 }}>
-                          <Badge status={req.status} />
-                          <Badge status={req.urgency_level} />
-                          <span style={{ fontSize: '0.78rem', color: '#8c7e75' }}>
-                            Request #{req.id} • {new Date(req.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <h4 style={{ fontSize: '1.15rem', color: '#22120c', margin: 0, textTransform: 'capitalize', fontWeight: 700 }}>
-                          {req.category.replace('_', ' ')} Assistance ({req.headcount} {req.headcount === 1 ? 'person' : 'people'})
-                        </h4>
-                        <p style={{ fontSize: '0.85rem', color: '#6b5a52', margin: '4px 0 0 0' }}>
-                          <MapPin size={13} style={{ display: 'inline', marginRight: 4, color: '#8b3a2b' }} />
-                          {req.location_description}
-                        </p>
-                      </div>
-
-                      {req.contact_phone && (
-                        <div style={{ fontSize: '0.82rem', color: '#6b5a52', display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <Phone size={13} color="#8b3a2b" />
-                          <span>{req.contact_phone}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Status Detail Banners */}
-                    {isPending && (
-                      <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.85rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <Clock size={20} color="#d97706" style={{ flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ fontSize: '0.88rem', color: '#92400e', display: 'block' }}>
-                            Request Submitted — Awaiting Review
-                          </strong>
-                          <span style={{ fontSize: '0.8rem', color: '#78350f' }}>
-                            Your request has been sent to emergency teams in your zone.
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {isAcknowledged && (
-                      <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px', padding: '0.85rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <CheckCircle2 size={20} color="#16a34a" style={{ flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ fontSize: '0.88rem', color: '#166534', display: 'block' }}>
-                            Request Acknowledged
-                          </strong>
-                          <span style={{ fontSize: '0.8rem', color: '#15803d' }}>
-                            Emergency teams have reviewed your request and are coordinating help.
-                            {req.acknowledged_at ? ` (Acknowledged at ${new Date(req.acknowledged_at).toLocaleTimeString()})` : ''}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {isResolved && (
-                      <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', padding: '0.85rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <CheckCircle2 size={20} color="#16a34a" style={{ flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ fontSize: '0.88rem', color: '#15803d', display: 'block' }}>
-                            Assistance Resolved
-                          </strong>
-                          <span style={{ fontSize: '0.8rem', color: '#166534' }}>
-                            {req.resolution_notes || 'Emergency response completed.'}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* DISPATCHED: ACTIONABLE CITIZEN VERIFICATION PROMPT */}
-                    {isDispatched && (
-                      <div style={{ background: 'var(--bg-surface-subtle)', border: '1px solid var(--border-medium)', borderRadius: '8px', padding: '1rem', marginTop: '0.5rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.75rem' }}>
-                          <Truck size={20} color="var(--status-minor)" />
-                          <div>
-                            <strong style={{ fontSize: '0.92rem', color: 'var(--color-espresso-dark)' }}>
-                              Rescue Unit Dispatched: {req.dispatched_unit_notes || 'Response Team'}
-                            </strong>
-                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block' }}>
-                              Dispatched at {new Date(req.dispatched_at || req.updated_at || Date.now()).toLocaleTimeString()}
-                            </span>
-                          </div>
-                        </div>
-
-                        {hasVerifiedArrived ? (
-                          <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '6px', padding: '0.75rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <CheckCircle2 size={18} color="#16a34a" style={{ flexShrink: 0 }} />
-                            <div>
-                              <strong style={{ fontSize: '0.85rem', color: '#166534', display: 'block' }}>
-                                You confirmed help has arrived.
-                              </strong>
-                              <span style={{ fontSize: '0.78rem', color: '#15803d' }}>
-                                Verified at {new Date(req.citizen_verified_at).toLocaleTimeString()}
-                                {req.citizen_verification_notes ? ` • "${req.citizen_verification_notes}"` : ''}
-                              </span>
-                            </div>
-                          </div>
-                        ) : hasVerifiedNotArrived ? (
-                          <div>
-                            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', padding: '0.75rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <AlertTriangle size={18} color="#dc2626" style={{ flexShrink: 0 }} />
-                              <div>
-                                <strong style={{ fontSize: '0.85rem', color: '#991b1b', display: 'block' }}>
-                                  You reported help has not arrived yet.
-                                </strong>
-                                <span style={{ fontSize: '0.78rem', color: '#b91c1c' }}>
-                                  Emergency teams have been notified. If help arrives, update your confirmation below:
-                                </span>
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              className="btn btn-success btn-sm"
-                              onClick={() => handleVerifyAssistanceArrival(req.id, true)}
-                              disabled={verifyingState[req.id]}
-                            >
-                              <CheckCircle2 size={14} />
-                              <span>Help Has Now Arrived</span>
-                            </button>
-                          </div>
-                        ) : (
-                          <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '0.75rem' }}>
-                            <h5 style={{ fontSize: '0.92rem', color: 'var(--color-espresso-dark)', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <Radio size={16} color="#8b3a2b" />
-                              <span>Has assistance reached your location?</span>
-                            </h5>
-                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-                              Please confirm if emergency teams or supplies have arrived.
-                            </p>
-
-                            <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                              <input
-                                type="text"
-                                className="form-input"
-                                placeholder="Optional notes for responders..."
-                                style={{ fontSize: '0.82rem', padding: '6px 10px' }}
-                                value={verificationNotes[req.id] || ''}
-                                onChange={(e) => setVerificationNotes({ ...verificationNotes, [req.id]: e.target.value })}
-                              />
-                            </div>
-
-                            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                              <button
-                                type="button"
-                                className="btn btn-success"
-                                onClick={() => handleVerifyAssistanceArrival(req.id, true)}
-                                disabled={verifyingState[req.id]}
-                              >
-                                <CheckCircle2 size={16} />
-                                <span>Yes, Help Has Arrived</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                className="btn btn-outline"
-                                style={{ borderColor: 'rgba(220, 38, 38, 0.4)', color: '#dc2626' }}
-                                onClick={() => handleVerifyAssistanceArrival(req.id, false)}
-                                disabled={verifyingState[req.id]}
-                              >
-                                <AlertTriangle size={16} />
-                                <span>No, Help Has Not Arrived</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
         )}
 
         {/* ── Active Warnings Panel (Empty or Populated Cards) ── */}

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Badge } from '../common/Badge';
 import { AudioReadAloud } from './AudioReadAloud';
 import { AssistanceModal } from './AssistanceModal';
 import {
@@ -155,10 +154,6 @@ export function ActiveWarningCard({
     ? `${warning.area_name} में ${warning.disaster_type === 'Flood' ? 'बाढ़' : warning.disaster_type} चेतावनी (${warning.severity} स्तर)`
     : warning.title;
 
-  const displayDisasterType = language === 'hi'
-    ? (warning.disaster_type === 'Flood' ? 'बाढ़ (Flood)' : `${warning.disaster_type}`)
-    : warning.disaster_type;
-
   const severityClass = (warning.severity || 'Moderate').toLowerCase();
 
   // ── Handlers ──────────────────────────────────────────────────────────────
@@ -184,25 +179,6 @@ export function ActiveWarningCard({
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className={`citizen-alert-hero ${severityClass}`}>
-      {/* Area Targeting Context Banner */}
-      <div style={{
-        background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px',
-        padding: '0.65rem 1.15rem', marginBottom: '1.25rem',
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <MapPin size={18} color="#dc2626" />
-          <strong style={{ fontSize: '0.92rem', color: '#991b1b' }}>
-            {language === 'hi'
-              ? `आपके क्षेत्र के लिए चेतावनी: ${warning.area_name}`
-              : `Warning for your area: ${warning.area_name}`}
-          </strong>
-        </div>
-        <span className="badge badge-extreme" style={{ fontSize: '0.72rem' }}>
-          {language === 'hi' ? 'सक्रिय चेतावनी क्षेत्र' : 'Active Warning Zone'}
-        </span>
-      </div>
-
       {/* Header Banner */}
       <div className="citizen-alert-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -216,12 +192,6 @@ export function ActiveWarningCard({
             <ShieldAlert size={26} color={severityClass === 'extreme' ? '#dc2626' : '#d97706'} />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: 2 }}>
-              <Badge status={warning.severity} />
-              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#6b5a52' }}>
-                {displayDisasterType} {language === 'hi' ? 'चेतावनी' : 'Warning'} • Ver. {warning.version}.0
-              </span>
-            </div>
             <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#22120c', margin: 0 }}>
               {displayTitle}
             </h2>
