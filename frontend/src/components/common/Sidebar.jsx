@@ -14,7 +14,8 @@ import {
   User,
   LogOut,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  BellRing
 } from 'lucide-react';
 
 /** Minimum pixel width at which labels are shown (below = icon-only mode). */
@@ -115,20 +116,22 @@ export function Sidebar({ isOpen, onClose }) {
   const getNavLinks = () => {
     if (!user) {
       return [
-        { name: 'Citizen Portal',      path: '/citizen',       icon: <Radio size={18} /> },
-        { name: 'Authority Dashboard', path: '/authority',     icon: <Shield size={18} /> },
-        { name: 'Create Warning',      path: '/authority/warnings/create', icon: <PlusCircle size={18} /> },
-        { name: 'Verify Information',  path: '/verification',  icon: <CheckCircle size={18} /> },
-        { name: 'Emergency Resources', path: '/resources',     icon: <MapPin size={18} /> },
-        { name: 'Incident Reports',    path: '/reports',       icon: <FileText size={18} /> },
+        { name: 'Citizen Portal',              path: '/citizen',            icon: <Radio size={18} /> },
+        { name: 'Emergency Assistance Request', path: '/citizen/assistance', icon: <BellRing size={18} /> },
+        { name: 'Authority Dashboard',         path: '/authority',          icon: <Shield size={18} /> },
+        { name: 'Create Warning',              path: '/authority/warnings/create', icon: <PlusCircle size={18} /> },
+        { name: 'Verify Information',          path: '/verification',       icon: <CheckCircle size={18} /> },
+        { name: 'Emergency Resources',         path: '/resources',          icon: <MapPin size={18} /> },
+        { name: 'Incident Reports',            path: '/reports',            icon: <FileText size={18} /> },
       ];
     }
     if (user.role === 'citizen') {
       return [
-        { name: 'Citizen Portal',      path: '/citizen',       icon: <Radio size={18} /> },
-        { name: 'Verify Information',  path: '/verification',  icon: <CheckCircle size={18} /> },
-        { name: 'Emergency Resources', path: '/resources',     icon: <MapPin size={18} /> },
-        { name: 'Incident Reports',    path: '/reports',       icon: <FileText size={18} /> },
+        { name: 'Citizen Portal',              path: '/citizen',            icon: <Radio size={18} /> },
+        { name: 'Emergency Assistance Request', path: '/citizen/assistance', icon: <BellRing size={18} /> },
+        { name: 'Verify Information',          path: '/verification',       icon: <CheckCircle size={18} /> },
+        { name: 'Emergency Resources',         path: '/resources',          icon: <MapPin size={18} /> },
+        { name: 'Incident Reports',            path: '/reports',            icon: <FileText size={18} /> },
       ];
     }
     if (user.role === 'administrator') {

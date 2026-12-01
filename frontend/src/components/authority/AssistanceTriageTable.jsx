@@ -82,10 +82,26 @@ export function AssistanceTriageTable({
 
   if (requests.length === 0) {
     return (
-      <div className="card">
-        <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
-          No active assistance requests currently logged.
-        </p>
+      <div className="card" style={{ padding: '2rem 1.5rem', textAlign: 'center' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{
+            width: 48,
+            height: 48,
+            borderRadius: '50%',
+            background: 'rgba(139, 58, 43, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <HelpCircle size={24} color="var(--color-terracotta, #8b3a2b)" />
+          </div>
+          <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main, #2c1a14)' }}>
+            No emergency assistance requests received yet.
+          </h4>
+          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted, #6e5c53)', maxWidth: '420px', lineHeight: 1.5 }}>
+            When citizens submit requests for evacuation, medical help, or emergency shelter, they will appear here in real-time for immediate triage and dispatch.
+          </p>
+        </div>
       </div>
     );
   }

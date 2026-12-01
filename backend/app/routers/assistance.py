@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
 from sqlalchemy.orm import Session
@@ -23,9 +23,39 @@ from backend.app.services.analytics_service import compute_zone_metrics
 from backend.app.services.audit_service import log_audit_event
 from backend.app.services.websocket_manager import ws_manager
 from backend.app.services.notification_service import notification_service
-from backend.app.services.assistance_ai_service import extract_assistance_with_ai, transcribe_audio_file
+from backend.app.services.assistance_ai_service import (
+    GeminiServiceError,
+    extract_assistance_with_ai,
+    transcribe_audio_file,
+    get_ai_service_status,
+    test_gemini_connectivity,
+)
 
 router = APIRouter(prefix="/assistance", tags=["Assistance Requests"])
+emergency_router = APIRouter(prefix="/emergency-assistance", tags=["Emergency Assistance AI"])
+
+@router.get("/ai-status", tags=["Emergency Assistance AI"])
+async def get_ai_configuration_status():
+    """
+    Returns the current Google Gemini AI configuration status.
+    Does NOT expose any API keys. Safe to call from the frontend.
+    """
+    return get_ai_service_status()
+
+@emergency_router.get("/ai-status", tags=["Emergency Assistance AI"])
+async def get_emergency_ai_status():
+    """Alias AI status endpoint under /emergency-assistance prefix."""
+    return get_ai_service_status()
+
+@router.post("/ai-test", tags=["Emergency Assistance AI"])
+async def verify_gemini_connectivity(current_user: User = Depends(require_authenticated_user)):
+    """Safe authenticated connectivity check verifying Google Gemini API access without revealing credentials."""
+    return await test_gemini_connectivity()
+
+@emergency_router.post("/ai-test", tags=["Emergency Assistance AI"])
+async def verify_emergency_gemini_connectivity(current_user: User = Depends(require_authenticated_user)):
+    """Alias connectivity check under /emergency-assistance prefix."""
+    return await test_gemini_connectivity()
 
 def _enrich_assistance_out(req: AssistanceRequest, db: Session) -> AssistanceRequestOut:
     """Helper to enrich AssistanceRequestOut with linked user, warning, and zone names."""
@@ -57,10 +87,68 @@ def _enrich_assistance_out(req: AssistanceRequest, db: Session) -> AssistanceReq
 
     return out
 
+def _jurisdiction_matches(jurisdiction: Optional[str], loc_string: str) -> bool:
+    """Helper to verify if a location string falls within an authority's assigned jurisdiction."""
+    if not jurisdiction:
+        return True
+    jur = jurisdiction.strip().lower()
+    if not jur or jur == "all":
+        return True
+    loc_clean = loc_string.lower()
+    if jur in loc_clean:
+        return True
+    tokens = [
+        t for t in jur.replace("&", " ").replace("/", " ").replace("-", " ").split()
+        if len(t) >= 4 and t not in ["region", "division", "command", "basin", "district", "state", "zone", "area"]
+    ]
+    if tokens:
+        return any(t in loc_clean for t in tokens)
+    return False
+
+def _verify_authority_jurisdiction(req: AssistanceRequest, user: User, db: Session):
+    """
+    Enforces that an authority cannot view or modify an assistance request outside their jurisdiction.
+    Administrators and authorities with no jurisdiction or 'all' have global access.
+    """
+    if user.role == "administrator":
+        return
+    if user.role != "authority":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted to Disaster Management Authorities and Administrators."
+        )
+    if not user.jurisdiction:
+        return
+
+    # Check if request location, warning target area, or response zone matches jurisdiction
+    loc_parts = [req.location_description or ""]
+    if req.response_zone and req.response_zone.name:
+        loc_parts.append(req.response_zone.name)
+    if req.warning:
+        if getattr(req.warning, "area_name", None):
+            loc_parts.append(req.warning.area_name)
+        if getattr(req.warning, "title", None):
+            loc_parts.append(req.warning.title)
+    if req.user:
+        if getattr(req.user, "district", None):
+            loc_parts.append(req.user.district)
+        if getattr(req.user, "city", None):
+            loc_parts.append(req.user.city)
+        if getattr(req.user, "location_name", None):
+            loc_parts.append(req.user.location_name)
+
+    combined_loc = " ".join(loc_parts).lower()
+    if not _jurisdiction_matches(user.jurisdiction, combined_loc):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access restricted: Assistance request #{req.id} is outside your assigned administrative jurisdiction ({user.jurisdiction})."
+        )
+
 @router.post("/understand", response_model=AssistanceUnderstandingResponse)
+@router.post("/extract", response_model=AssistanceUnderstandingResponse)
 async def understand_emergency_situation(
     req_in: AssistanceUnderstandingRequest,
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: User = Depends(require_authenticated_user)
 ):
     """
     Generative AI–Powered Emergency Assistance Understanding:
@@ -81,27 +169,32 @@ async def understand_emergency_situation(
             language_hint=req_in.language_hint or "auto"
         )
         return AssistanceUnderstandingResponse(**extracted)
-    except Exception as err:
+    except GeminiServiceError as gerr:
+        raise HTTPException(
+            status_code=gerr.http_status,
+            detail=gerr.user_message
+        )
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Emergency understanding failed: {str(err)}"
+            detail="Emergency understanding failed due to an internal processing error. You can complete the form manually below."
         )
 
 @router.post("/transcribe", response_model=AudioTranscriptionResponse)
 async def transcribe_voice_emergency(
     file: UploadFile = File(...),
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: User = Depends(require_authenticated_user)
 ):
     """
     Multilingual speech-to-text endpoint for voice emergency descriptions:
     Receives voice recording from browser MediaRecorder.
     Validates audio format and size (max 25MB).
-    Transcribes spoken Hindi, English, or mixed speech via Gemini / Whisper.
+    Transcribes spoken Hindi, English, or mixed speech via Google Gemini.
     """
     # Validate content type
     allowed_types = ["audio/webm", "audio/wav", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/x-m4a", "audio/aac", "video/webm"]
     content_type = file.content_type or "audio/webm"
-    if not any(t in content_type.lower() for t in allowed_types) and not file.filename.lower().endswith(('.webm', '.wav', '.mp3', '.ogg', '.m4a', '.mp4')):
+    if not any(t in content_type.lower() for t in allowed_types) and not (file.filename or "").lower().endswith(('.webm', '.wav', '.mp3', '.ogg', '.m4a', '.mp4')):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported audio format '{content_type}'. Please use webm, wav, mp3, ogg, or mp4."
@@ -123,31 +216,121 @@ async def transcribe_voice_emergency(
 
     return AudioTranscriptionResponse(**res)
 
+@emergency_router.post("/extract", response_model=AssistanceUnderstandingResponse)
+async def emergency_extract_endpoint(
+    req_in: AssistanceUnderstandingRequest,
+    current_user: User = Depends(require_authenticated_user)
+):
+    """Alias endpoint for emergency assistance generative AI extraction."""
+    return await understand_emergency_situation(req_in, current_user)
+
+@emergency_router.post("/transcribe", response_model=AudioTranscriptionResponse)
+async def emergency_transcribe_endpoint(
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_authenticated_user)
+):
+    """Alias endpoint for emergency audio speech-to-text transcription."""
+    return await transcribe_voice_emergency(file, current_user)
+
 @router.post("", response_model=AssistanceRequestOut, status_code=status.HTTP_201_CREATED)
 async def request_assistance(
     req_in: AssistanceRequestCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: User = Depends(require_authenticated_user)
 ):
     """
     Submits a prioritized citizen assistance request.
     Categories: evacuation, medical, shelter, food_water, special_needs, other
     """
-    warning = db.query(Warning).filter(Warning.id == req_in.warning_id).first()
-    if not warning:
-        raise HTTPException(status_code=404, detail="Disaster warning not found.")
+    now = datetime.utcnow()
 
+    # Duplicate submission protection: prevent identical submissions within 15 seconds
+    recent_duplicate = (
+        db.query(AssistanceRequest)
+        .filter(
+            AssistanceRequest.user_id == current_user.id,
+            AssistanceRequest.category == req_in.category,
+            AssistanceRequest.location_description == req_in.location_description,
+            AssistanceRequest.status == "Pending",
+            AssistanceRequest.created_at >= now - timedelta(seconds=15)
+        )
+        .first()
+    )
+    if recent_duplicate:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"A matching emergency assistance request (#{recent_duplicate.id}) was already submitted moments ago and is pending review."
+        )
+
+    # 1. Resolve warning: use provided ID or auto-select the most relevant active warning
+    warning = None
+    if req_in.warning_id:
+        warning = db.query(Warning).filter(Warning.id == req_in.warning_id).first()
+        if not warning:
+            raise HTTPException(status_code=404, detail="Disaster warning not found.")
+    
+    if not warning:
+        user_loc = (current_user.location_name or "") if current_user else ""
+        req_loc = req_in.location_description or ""
+        search_terms = [t.lower() for t in f"{user_loc} {req_loc}".replace(",", " ").replace(".", " ").split() if len(t) >= 4]
+
+        # 1. Match active warning by location proximity/keywords
+        active_warnings = db.query(Warning).filter(Warning.status == "Active").order_by(Warning.id.desc()).all()
+        for w in active_warnings:
+            w_text = f"{w.title} {w.area_name or ''} {w.description or ''}".lower()
+            if any(term in w_text for term in search_terms):
+                warning = w
+                break
+
+        # 2. If no location match, select latest active warning
+        if not warning and active_warnings:
+            warning = active_warnings[0]
+
+        # 3. Fallback: most recent warning of any status
+        if not warning:
+            warning = db.query(Warning).order_by(Warning.id.desc()).first()
+
+        # 4. If zero warnings in DB, generate general advisory warning
+        if not warning:
+            warning = Warning(
+                title="General Emergency Response Advisory",
+                disaster_type="General",
+                severity="High",
+                status="Active",
+                description="Emergency assistance intake for unlisted or emerging disaster events.",
+                area_name="All Zones"
+            )
+            db.add(warning)
+            db.commit()
+            db.refresh(warning)
+
+    # 2. Resolve zone: use provided ID, or match zone by warning, or create default zone
     zone_id = req_in.response_zone_id
-    if not zone_id:
+    if zone_id:
+        zone = db.query(ResponseZone).filter(ResponseZone.id == zone_id).first()
+        if not zone:
+            zone_id = None
+
+    if not zone_id and warning:
         first_zone = db.query(ResponseZone).filter(ResponseZone.warning_id == warning.id).first()
         if first_zone:
             zone_id = first_zone.id
+        else:
+            new_zone = ResponseZone(
+                warning_id=warning.id,
+                name=f"{warning.title[:30]} Primary Zone",
+                description="Auto-generated primary response zone",
+                severity_level="High"
+            )
+            db.add(new_zone)
+            db.commit()
+            db.refresh(new_zone)
+            zone_id = new_zone.id
 
-    now = datetime.utcnow()
     new_req = AssistanceRequest(
-        warning_id=req_in.warning_id,
+        warning_id=warning.id,
         response_zone_id=zone_id,
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
         category=req_in.category,
         urgency_level=req_in.urgency_level,
         headcount=req_in.headcount,
@@ -252,6 +435,32 @@ def list_assistance_requests(
         query = query.filter(AssistanceRequest.category == category_filter)
         
     requests = query.order_by(AssistanceRequest.created_at.desc()).all()
+
+    # Scope to authority jurisdiction if configured
+    if current_user.role == "authority" and current_user.jurisdiction:
+        jur = current_user.jurisdiction.strip().lower()
+        if jur and jur != "all":
+            filtered = []
+            for r in requests:
+                loc_parts = [r.location_description or ""]
+                if r.response_zone and r.response_zone.name:
+                    loc_parts.append(r.response_zone.name)
+                if r.warning:
+                    if getattr(r.warning, "area_name", None):
+                        loc_parts.append(r.warning.area_name)
+                    if getattr(r.warning, "title", None):
+                        loc_parts.append(r.warning.title)
+                if r.user:
+                    if getattr(r.user, "district", None):
+                        loc_parts.append(r.user.district)
+                    if getattr(r.user, "city", None):
+                        loc_parts.append(r.user.city)
+                    if getattr(r.user, "location_name", None):
+                        loc_parts.append(r.user.location_name)
+                if _jurisdiction_matches(current_user.jurisdiction, " ".join(loc_parts)):
+                    filtered.append(r)
+            requests = filtered
+
     return [_enrich_assistance_out(r, db) for r in requests]
 
 @router.get("/{request_id}", response_model=AssistanceRequestOut)
@@ -280,6 +489,9 @@ def get_assistance_request_detail(
             detail="Access denied: You are not authorized to view another citizen's assistance request."
         )
 
+    if current_user.role == "authority":
+        _verify_authority_jurisdiction(req, current_user, db)
+
     return _enrich_assistance_out(req, db)
 
 @router.post("/{request_id}/acknowledge", response_model=AssistanceRequestOut)
@@ -297,6 +509,8 @@ async def acknowledge_assistance_request(
     req = db.query(AssistanceRequest).filter(AssistanceRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Assistance request not found.")
+
+    _verify_authority_jurisdiction(req, current_user, db)
 
     now = datetime.utcnow()
     req.status = "Acknowledged"
@@ -347,6 +561,8 @@ async def dispatch_assistance_request(
     req = db.query(AssistanceRequest).filter(AssistanceRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Assistance request not found.")
+
+    _verify_authority_jurisdiction(req, current_user, db)
 
     now = datetime.utcnow()
     unit_notes = dispatch_in.dispatched_unit_notes or "Disaster Quick Response Unit"
@@ -473,6 +689,8 @@ async def resolve_assistance_request(
     if not req:
         raise HTTPException(status_code=404, detail="Assistance request not found.")
 
+    _verify_authority_jurisdiction(req, current_user, db)
+
     now = datetime.utcnow()
     req.status = "Resolved"
     req.resolved_by_id = current_user.id
@@ -522,6 +740,8 @@ async def update_assistance_status(
     req = db.query(AssistanceRequest).filter(AssistanceRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Assistance request not found.")
+
+    _verify_authority_jurisdiction(req, current_user, db)
 
     now = datetime.utcnow()
     if update_in.status:

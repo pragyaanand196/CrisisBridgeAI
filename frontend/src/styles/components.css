@@ -2922,57 +2922,63 @@ body.modal-open {
 }
 
 /* ==========================================================================
-   Citizen Request Emergency Assistance Modal — Warm Disaster Management Theme
+   Citizen Request Emergency Assistance Full-Viewport View — Warm Disaster Theme
    ========================================================================== */
 
-.citizen-assistance-modal-overlay {
+.modal-overlay.citizen-assistance-modal-overlay {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(34, 18, 12, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  height: 100dvh;
+  background: var(--bg-app, #fbf7f2);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.25rem;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
   z-index: 2200;
   overflow: hidden;
+  animation: fadeIn 150ms ease-out;
 }
 
-.citizen-assistance-modal-dialog {
-  background: #ffffff;
-  border: 1px solid var(--border-medium, #e0d5c7);
-  box-shadow: 0 24px 64px rgba(34, 18, 12, 0.32), 0 4px 16px rgba(0, 0, 0, 0.08);
-  border-radius: var(--radius-xl, 16px);
+.modal-content.citizen-assistance-modal-dialog {
+  background: var(--bg-app, #fbf7f2);
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
   width: 100%;
-  max-width: 680px;
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  margin: auto;
+  margin: 0;
   color: var(--text-main, #2c1a14);
-  animation: modalScale 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fadeIn 150ms ease-out;
 }
 
-/* ── Fixed Header ── */
+/* ── Fixed Full-Width Header ── */
 .citizen-assistance-modal-header {
   flex-shrink: 0;
-  padding: 1.15rem 1.65rem;
+  padding: 1rem clamp(1rem, 3.5vw, 2.75rem);
   background: #ffffff;
   border-bottom: 1px solid var(--border-light, #ece3d8);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
   z-index: 10;
+  box-shadow: 0 2px 10px rgba(34, 18, 12, 0.04);
 }
 
 .citizen-assistance-modal-header .modal-title {
-  font-size: 1.22rem;
+  font-size: clamp(1.08rem, 1.5vw, 1.35rem);
   font-weight: 800;
   color: var(--color-espresso-dark, #22120c);
   letter-spacing: -0.01em;
@@ -2980,8 +2986,8 @@ body.modal-open {
 }
 
 .citizen-assistance-modal-header .modal-close-btn {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: var(--bg-surface-subtle, #faf7f2);
   border: 1px solid var(--border-light, #ece3d8);
@@ -3001,17 +3007,45 @@ body.modal-open {
   transform: rotate(90deg);
 }
 
-/* ── Scrollable Body ── */
+/* ── Scrollable Full-Viewport Body ── */
 .citizen-assistance-modal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 1.25rem 1.65rem 2rem;
-  background: #ffffff;
+  padding: clamp(1rem, 2.4vw, 1.65rem) clamp(1rem, 3.5vw, 2.75rem) 2.25rem;
+  background: var(--bg-app, #fbf7f2);
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: rgba(139, 58, 43, 0.32) transparent;
+}
+
+.citizen-assistance-form-shell {
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  box-sizing: border-box;
+}
+
+.citizen-assistance-section-card {
+  background: #ffffff;
+  border: 1px solid #e6d7c8;
+  border-radius: 12px;
+  padding: clamp(0.95rem, 2vw, 1.35rem);
+  margin-bottom: 0;
+  box-shadow: 0 2px 8px rgba(34, 18, 12, 0.03);
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.citizen-assistance-sections-row {
+  display: grid;
+  grid-template-columns: 0.9fr 1.35fr;
+  gap: 1.15rem;
+  align-items: stretch;
 }
 
 .citizen-assistance-modal-body::-webkit-scrollbar {
@@ -3031,19 +3065,19 @@ body.modal-open {
   background: var(--color-terracotta, #8b3a2b);
 }
 
-/* ── Pinned Action Bar ── */
+/* ── Pinned Full-Width Action Footer ── */
 .citizen-assistance-modal-actions {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 0.85rem;
-  padding: 1rem 1.65rem;
+  padding: 0.9rem clamp(1rem, 3.5vw, 2.75rem);
   border-top: 1px solid var(--border-light, #ece3d8);
   background: #ffffff;
-  border-radius: 0 0 var(--radius-xl, 16px) var(--radius-xl, 16px);
+  border-radius: 0;
   z-index: 10;
-  box-shadow: 0 -4px 16px rgba(34, 18, 12, 0.04);
+  box-shadow: 0 -4px 16px rgba(34, 18, 12, 0.05);
 }
 
 /* ── Subtitle & Intro ── */
@@ -3106,11 +3140,11 @@ body.modal-open {
   font-size: 0.78rem;
 }
 
-/* ── Assistance Categories List ── */
+/* ── Assistance Categories List (Responsive Grid on Desktop/Tablet, Stacked on Mobile) ── */
 .citizen-assistance-cat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
 }
 
 .citizen-assistance-cat-card {
@@ -3179,8 +3213,8 @@ body.modal-open {
 /* ── Form Inputs & Grids ── */
 .citizen-assistance-grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem;
 }
 
 .citizen-assistance-group {
@@ -3239,8 +3273,13 @@ body.modal-open {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
-  min-height: 72px;
+  min-height: 76px;
   font-family: inherit;
+}
+
+.citizen-assistance-modal-body .form-textarea.citizen-assistance-main-textarea {
+  min-height: 124px;
+  line-height: 1.55;
 }
 
 .citizen-assistance-modal-body .form-input:focus,
@@ -3270,23 +3309,26 @@ body.modal-open {
 
 /* ── Generative AI Emergency Assistance Understanding ── */
 .citizen-assistance-ai-container {
-  background: #fdfbf7;
-  border: 1px solid #ebd9c8;
+  background: #ffffff;
+  border: 1px solid #e6d7c8;
   border-radius: 12px;
-  padding: 1.15rem;
-  margin-bottom: 1.35rem;
+  padding: clamp(1rem, 2vw, 1.4rem);
+  margin-bottom: 0;
   box-shadow: 0 2px 8px rgba(34, 18, 12, 0.03);
+  box-sizing: border-box;
+  min-width: 0;
 }
 
 .citizen-assistance-ai-desc {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   color: #5c4a42;
-  line-height: 1.45;
+  line-height: 1.5;
   margin: 0 0 1rem 0;
 }
 
 .citizen-assistance-input-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 0.85rem;
   border-bottom: 1px solid #ebd9c8;
@@ -3357,19 +3399,31 @@ body.modal-open {
   background: #ffffff;
   border: 1.5px solid #d97706;
   border-radius: 12px;
-  padding: 1.2rem;
+  padding: clamp(0.85rem, 2vw, 1.2rem);
   margin-top: 1rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 0.5rem;
   box-shadow: 0 4px 16px rgba(217, 119, 6, 0.08);
+  max-width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
 }
 
 .citizen-assistance-review-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   border-bottom: 1px solid #fde68a;
   padding-bottom: 0.65rem;
   margin-bottom: 0.85rem;
+}
+
+.citizen-assistance-review-header > span {
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
 }
 
 .citizen-assistance-review-title {
@@ -3384,7 +3438,7 @@ body.modal-open {
 
 .citizen-assistance-review-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   margin-bottom: 0.85rem;
 }
@@ -3393,7 +3447,8 @@ body.modal-open {
   background: #fffbeb;
   border: 1px solid #fef3c7;
   border-radius: 8px;
-  padding: 0.65rem 0.85rem;
+  padding: 0.7rem 0.9rem;
+  min-width: 0;
 }
 
 .citizen-assistance-review-item-label {
@@ -3411,6 +3466,8 @@ body.modal-open {
   font-weight: 600;
   color: #451a03;
   margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .citizen-assistance-review-full {
@@ -3480,28 +3537,59 @@ body.modal-open {
 }
 
 /* ── Responsive Adaptations ── */
+@media (max-width: 1024px) {
+  .citizen-assistance-sections-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 959px) {
+  .citizen-assistance-review-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 640px) {
-  .citizen-assistance-modal-overlay {
-    padding: 0.75rem;
+  .modal-overlay.citizen-assistance-modal-overlay {
+    padding: 0;
   }
 
-  .citizen-assistance-modal-dialog {
-    max-width: 100%;
-    max-height: calc(100vh - 20px);
-    max-height: calc(100dvh - 20px);
+  .modal-content.citizen-assistance-modal-dialog {
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
   }
 
   .citizen-assistance-modal-header {
-    padding: 1rem 1.25rem;
+    padding: 0.85rem 1rem;
   }
 
   .citizen-assistance-modal-body {
-    padding: 1rem 1.25rem 1.75rem;
+    padding: 0.9rem 0.9rem 1.75rem;
   }
 
-  .citizen-assistance-grid-2 {
-    grid-template-columns: 1fr;
+  .citizen-assistance-modal-body .btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .citizen-assistance-cat-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  .citizen-assistance-grid-2,
+  .citizen-assistance-review-grid {
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
+  }
+
+  .citizen-assistance-tab-btn {
+    width: 100%;
+    justify-content: center;
   }
 
   .citizen-assistance-cat-card {
@@ -3511,7 +3599,7 @@ body.modal-open {
   .citizen-assistance-modal-actions {
     flex-direction: column-reverse;
     gap: 0.5rem;
-    padding: 0.85rem 1.25rem;
+    padding: 0.8rem 1rem;
   }
 
   .citizen-assistance-modal-actions button {
@@ -3520,25 +3608,27 @@ body.modal-open {
 }
 
 @media (max-height: 600px) {
-  .citizen-assistance-modal-dialog {
-    max-height: calc(100vh - 16px);
-    max-height: calc(100dvh - 16px);
+  .modal-content.citizen-assistance-modal-dialog {
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
   }
 
   .citizen-assistance-modal-header {
-    padding: 0.75rem 1.25rem;
+    padding: 0.7rem 1.15rem;
   }
 
   .citizen-assistance-modal-body {
-    padding: 0.85rem 1.25rem 1.25rem;
+    padding: 0.85rem 1.15rem 1.25rem;
   }
 
   .citizen-assistance-section {
-    margin-bottom: 0.85rem;
+    margin-bottom: 0;
   }
 
   .citizen-assistance-modal-actions {
-    padding: 0.65rem 1.25rem;
+    padding: 0.65rem 1.15rem;
   }
 }
 

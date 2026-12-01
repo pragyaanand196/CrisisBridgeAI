@@ -553,6 +553,8 @@ export function CitizenDashboard() {
                   onSubmitAssistance={handleCitizenAssistance}
                   onLanguageChange={handleLanguageChange}
                   defaultLanguage={user?.preferred_language || 'en'}
+                  registeredLocation={user?.location_name || [user?.district, user?.city, user?.state].filter(Boolean).join(', ') || ''}
+                  contactPhoneDefault={user?.phone_number || ''}
                   userResponseState={respondingState[warn.id]}
                 />
               ))}

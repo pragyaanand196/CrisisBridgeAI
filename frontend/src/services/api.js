@@ -61,6 +61,12 @@ async function request(endpoint, options = {}) {
 }
 
 export const api = {
+  // Generic HTTP helpers
+  get: (endpoint, options = {}) => request(endpoint, { method: 'GET', ...options }),
+  post: (endpoint, body, options = {}) => request(endpoint, { method: 'POST', body: JSON.stringify(body), ...options }),
+  put: (endpoint, body, options = {}) => request(endpoint, { method: 'PUT', body: JSON.stringify(body), ...options }),
+  delete: (endpoint, options = {}) => request(endpoint, { method: 'DELETE', ...options }),
+
   // Auth
   register: (userData) => request('/auth/register', { method: 'POST', body: JSON.stringify(userData) }),
   login: (credentials) => request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
@@ -92,6 +98,8 @@ export const api = {
 
 
   // Assistance
+  getAssistanceAiStatus: () => request('/assistance/ai-status'),
+  testAssistanceAiConnection: () => request('/assistance/ai-test', { method: 'POST' }),
   understandEmergencySituation: (data) => request('/assistance/understand', { method: 'POST', body: JSON.stringify(data) }),
   transcribeEmergencyAudio: async (formData) => {
     const token = getSessionToken();

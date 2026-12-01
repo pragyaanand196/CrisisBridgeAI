@@ -28,6 +28,15 @@ logger = logging.getLogger("crisisbridge.main")
 # Initialize database tables
 Base.metadata.create_all(bind=engine)
 
+# Safe AI configuration diagnostic at startup (never logs secret keys)
+logger.info(
+    "Emergency Assistance AI initialized: env_file=%s active_provider=%s gemini_key_present=%s gemini_model=%s",
+    settings.loaded_env_file or "default_os_env",
+    settings.active_ai_provider,
+    bool(settings.clean_gemini_api_key),
+    settings.effective_gemini_model,
+)
+
 # Apply safe non-destructive migrations to existing database
 try:
     from backend.app.migrations import run_safe_migrations
@@ -68,6 +77,7 @@ app.include_router(warnings.router, prefix=api_v1)
 app.include_router(zones.router, prefix=api_v1)
 app.include_router(citizen.router, prefix=api_v1)
 app.include_router(assistance.router, prefix=api_v1)
+app.include_router(assistance.emergency_router, prefix=api_v1)
 app.include_router(verification.router, prefix=api_v1)
 app.include_router(resources.router, prefix=api_v1)
 app.include_router(analytics.router, prefix=api_v1)

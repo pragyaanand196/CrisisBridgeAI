@@ -24,15 +24,33 @@ import {
   Check
 } from 'lucide-react';
 
-export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHelp, loading = false }) {
+export function AssistanceModal({
+  isOpen,
+  onClose,
+  warningId,
+  zoneId,
+  affectedArea = '',
+  warningTitle = '',
+  registeredLocation = '',
+  contactPhoneDefault = '',
+  onSubmitHelp,
+  loading = false
+}) {
   // Existing Form States (Preserved)
   const [category, setCategory] = useState('evacuation');
   const [urgencyLevel, setUrgencyLevel] = useState('High');
   const [headcount, setHeadcount] = useState(1);
   const [locationDesc, setLocationDesc] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
+  const [contactPhone, setContactPhone] = useState(contactPhoneDefault || '');
   const [specialNotes, setSpecialNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState(null);
+
+  // Sync contact phone default when modal opens if empty
+  useEffect(() => {
+    if (isOpen && contactPhoneDefault && !contactPhone) {
+      setContactPhone(contactPhoneDefault);
+    }
+  }, [isOpen, contactPhoneDefault]);
 
   // New Generative AI Emergency Understanding States
   const [inputTab, setInputTab] = useState('type'); // 'type' | 'voice'
@@ -47,11 +65,14 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
   const [transcribing, setTranscribing] = useState(false);
   const [micError, setMicError] = useState(null);
 
-  // MediaRecorder refs
+  // MediaRecorder & speech recognition refs
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const timerIntervalRef = useRef(null);
   const speechRecognitionRef = useRef(null);
+  const finalTranscriptRef = useRef('');
+  const serverTranscribedRef = useRef(false);
+  const [transcriptionProvider, setTranscriptionProvider] = useState(null);
 
   // AI Extraction & Review Panel States
   const [extracting, setExtracting] = useState(false);
@@ -61,7 +82,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
   const [appliedNotice, setAppliedNotice] = useState(null);
 
   // Active Citizen Confirmation State
-  const [citizenConfirmed, setCitizenConfirmed] = useState(false);
+  const [citizenConfirmed, setCitizenConfirmed] = useState(true);
 
   const assistanceCategories = [
     { id: 'evacuation', label: 'Evacuation & Rescue', icon: <Users size={18} />, desc: 'Trapped or need safe extraction to elevated shelter' },
@@ -99,28 +120,38 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
   // Start Voice Recording
   const startRecording = async () => {
     setMicError(null);
+    setTranscriptionProvider(null);
     audioChunksRef.current = [];
+    finalTranscriptRef.current = '';
+    serverTranscribedRef.current = false;
 
-    // Optional client-side browser speech recognition for real-time multilingual fallback
+    // Optional client-side browser speech recognition for real-time multilingual preview/backup
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let liveTranscriptBuffer = '';
     if (SpeechRecognition) {
       try {
         const recognizer = new SpeechRecognition();
         recognizer.continuous = true;
         recognizer.interimResults = true;
-        recognizer.lang = 'hi-IN'; // Will also pick up Hinglish & English
+        recognizer.lang = 'hi-IN'; // Supports Hindi Devanagari, Hinglish & English
         recognizer.onresult = (event) => {
+          if (serverTranscribedRef.current) return;
           let interim = '';
+          let finalized = finalTranscriptRef.current;
           for (let i = event.resultIndex; i < event.results.length; ++i) {
-            interim += event.results[i][0].transcript;
+            const seg = event.results[i][0]?.transcript || '';
+            if (event.results[i].isFinal) {
+              finalized = finalized ? `${finalized.trim()} ${seg.trim()}` : seg.trim();
+            } else {
+              interim += seg;
+            }
           }
-          if (interim) {
-            liveTranscriptBuffer = interim;
-            setVoiceTranscript((prev) => (prev ? prev + ' ' : '') + interim);
+          finalTranscriptRef.current = finalized;
+          const combined = [finalized, interim.trim()].filter(Boolean).join(' ').trim();
+          if (combined) {
+            setVoiceTranscript(combined);
           }
         };
-        recognizer.onerror = () => {};
+        recognizer.onerror = () => { };
         speechRecognitionRef.current = recognizer;
         recognizer.start();
       } catch (e) {
@@ -159,11 +190,11 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
         if (speechRecognitionRef.current) {
           try {
             speechRecognitionRef.current.stop();
-          } catch (e) {}
+          } catch (e) { }
         }
 
-        // Send recorded audio to backend for server-side transcription
-        await processAudioTranscription(blob, mimeType || 'audio/webm', liveTranscriptBuffer);
+        // Send recorded audio to backend for authenticated server-side Gemini transcription
+        await processAudioTranscription(blob, mimeType || 'audio/webm', finalTranscriptRef.current);
       };
 
       mediaRecorder.start(250);
@@ -174,7 +205,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
         msg = 'Microphone permission was denied. Please allow microphone access in your browser address bar, or type your emergency situation directly.';
       } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        msg = 'No microphone device was detected on your system. Please use the text input below.';
+        msg = 'No microphone device was detected on your system. Please use the text input or Voice Transcript box below.';
       }
       setMicError(msg);
       setIsRecording(false);
@@ -195,12 +226,15 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
     setAudioBlob(null);
     setAudioUrl(null);
     setVoiceTranscript('');
+    finalTranscriptRef.current = '';
+    serverTranscribedRef.current = false;
+    setTranscriptionProvider(null);
     setIsRecording(false);
     setRecordingSeconds(0);
     setMicError(null);
   };
 
-  // Transcribe Audio via Backend API
+  // Transcribe Audio via Authenticated Backend API
   const processAudioTranscription = async (blob, mimeType, fallbackBuffer = '') => {
     setTranscribing(true);
     setMicError(null);
@@ -210,20 +244,23 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
       formData.append('file', blob, `emergency_recording.${ext}`);
 
       const result = await api.transcribeEmergencyAudio(formData);
-      if (result && result.transcript) {
+      if (result && result.success && result.transcript) {
+        serverTranscribedRef.current = true;
         setVoiceTranscript(result.transcript);
-      } else if (fallbackBuffer) {
-        setVoiceTranscript(fallbackBuffer);
-      } else if (result && result.error) {
-        setMicError(result.error);
+        setTranscriptionProvider(result.provider || 'Google Gemini');
+      } else {
+        // Preserve any browser speech backup without discarding transcript, and always surface error
+        if (fallbackBuffer && fallbackBuffer.trim()) {
+          setVoiceTranscript((prev) => prev.trim() || fallbackBuffer.trim());
+        }
+        setMicError(result?.error || 'Voice transcription did not return text. You can edit the transcript below or type your emergency situation.');
       }
     } catch (err) {
       console.warn('Server transcription error:', err);
-      if (fallbackBuffer) {
-        setVoiceTranscript(fallbackBuffer);
-      } else {
-        setMicError('Server transcription service is unavailable. You can type your emergency description directly.');
+      if (fallbackBuffer && fallbackBuffer.trim()) {
+        setVoiceTranscript((prev) => prev.trim() || fallbackBuffer.trim());
       }
+      setMicError(err?.message || 'Server transcription service is unavailable. Your transcript is preserved — you can edit it below or type directly.');
     } finally {
       setTranscribing(false);
     }
@@ -246,10 +283,16 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
         text: textToAnalyze,
         language_hint: 'auto'
       });
+      if (!result || !result.is_generative_ai || result.extractionStatus !== 'success') {
+        setAiExtractedData(null);
+        setAiError(result?.error || 'Google Gemini could not extract your emergency details right now. Your description is preserved — please retry or complete the form manually below.');
+        return;
+      }
       setAiExtractedData(result);
     } catch (err) {
-      console.error('AI emergency extraction error:', err);
-      setAiError(err.message || 'Unable to process emergency description at this moment. You can still complete and submit the form manually.');
+      console.error('Gemini emergency extraction error:', err);
+      setAiExtractedData(null);
+      setAiError(err.message || 'Unable to process emergency description via Google Gemini right now. Your description is preserved — please complete and submit the form manually below.');
     } finally {
       setExtracting(false);
     }
@@ -268,18 +311,25 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
     if (aiExtractedData.urgency_level && ['Critical', 'High', 'Medium'].includes(aiExtractedData.urgency_level)) {
       setUrgencyLevel(aiExtractedData.urgency_level);
     }
-    if (aiExtractedData.location_description && aiExtractedData.location_description.trim()) {
-      setLocationDesc(aiExtractedData.location_description.trim());
+    const locVal = aiExtractedData.location_description || aiExtractedData.current_location_or_landmark;
+    if (locVal && locVal.trim()) {
+      setLocationDesc(locVal.trim());
     }
-    if (aiExtractedData.contact_phone && aiExtractedData.contact_phone.trim()) {
-      setContactPhone(aiExtractedData.contact_phone.trim());
+    const phoneVal = aiExtractedData.contact_phone || aiExtractedData.contact_phone_number;
+    if (phoneVal && phoneVal.trim()) {
+      setContactPhone(phoneVal.trim());
     }
-    if (aiExtractedData.special_notes && aiExtractedData.special_notes.trim()) {
-      setSpecialNotes(aiExtractedData.special_notes.trim());
+    const notesVal = aiExtractedData.special_notes || (aiExtractedData.additional_needs && aiExtractedData.additional_needs.length > 0 ? aiExtractedData.additional_needs.join('; ') : '');
+    if (notesVal && notesVal.trim()) {
+      setSpecialNotes(notesVal.trim());
     }
 
     setHasAppliedAi(true);
-    setAppliedNotice('AI-extracted information applied to the fields below. Please review and verify before submitting.');
+    if (aiExtractedData.location_needs_confirmation) {
+      setAppliedNotice('AI-extracted details applied to fields below. ⚠️ Please verify your current rescue location before submitting.');
+    } else {
+      setAppliedNotice('AI-extracted information applied to the fields below. Please review and verify before submitting.');
+    }
   };
 
   // Format Elapsed Time (MM:SS)
@@ -291,18 +341,20 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
 
   // Form Submit Handler
   const handleSubmit = (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
+
+    const parsedHeadcount = parseInt(headcount, 10);
+    if (!headcount || isNaN(parsedHeadcount) || parsedHeadcount < 1) {
+      setErrorMessage('Please enter a valid number of people (at least 1).');
+      return;
+    }
 
     if (!locationDesc.trim()) {
       setErrorMessage('Please provide your approximate location or landmark so rescue teams can reach you.');
       return;
     }
 
-    if (!citizenConfirmed) {
-      setErrorMessage('Please confirm that you have reviewed the emergency details by checking the confirmation box below.');
-      return;
-    }
-
+    setCitizenConfirmed(true);
     setErrorMessage(null);
 
     const submissionPayload = {
@@ -310,7 +362,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
       response_zone_id: zoneId || null,
       category,
       urgency_level: urgencyLevel,
-      headcount: parseInt(headcount, 10) || 1,
+      headcount: parsedHeadcount,
       location_description: locationDesc.trim(),
       contact_phone: contactPhone.trim() || null,
       special_notes: specialNotes.trim() || null,
@@ -321,7 +373,9 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
       ai_summary: aiExtractedData?.situation_summary || null,
       ai_extracted_data: aiExtractedData ? JSON.stringify(aiExtractedData) : null,
       ai_reviewed: hasAppliedAi,
-      ai_processing_status: hasAppliedAi ? 'reviewed_and_applied' : (typedSituation || voiceTranscript ? 'manual_override' : 'manual_only')
+      ai_processing_status: hasAppliedAi
+        ? (aiExtractedData?.is_generative_ai ? 'reviewed_and_applied' : 'fallback_used')
+        : (typedSituation || voiceTranscript ? 'manual_override' : 'manual_only')
     };
 
     onSubmitHelp(submissionPayload);
@@ -335,7 +389,15 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
     setMicError(null);
     setAiExtractedData(null);
     setHasAppliedAi(false);
-    setCitizenConfirmed(false);
+    setCitizenConfirmed(true);
+    setLocationDesc('');
+    setContactPhone('');
+    setSpecialNotes('');
+    setHeadcount(1);
+    setUrgencyLevel('High');
+    setCategory('evacuation');
+    setTypedSituation('');
+    setVoiceTranscript('');
     onClose();
   };
 
@@ -365,6 +427,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
             form="emergency-assistance-form"
             className="btn btn-primary"
             disabled={loading || extracting || isRecording}
+            onClick={handleSubmit}
             id="btn-submit-assistance"
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
@@ -376,13 +439,9 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
     >
       <form
         id="emergency-assistance-form"
+        className="citizen-assistance-form-shell"
         onSubmit={handleSubmit}
-        style={{ display: 'flex', flexDirection: 'column', gap: 0 }}
       >
-        <p className="citizen-assistance-subtitle">
-          Tell emergency response teams what help you need. Your request will be directly prioritized by disaster authorities in your response zone.
-        </p>
-
         {errorMessage && (
           <div className="citizen-assistance-error-banner" role="alert">
             <AlertTriangle size={16} style={{ flexShrink: 0 }} />
@@ -432,8 +491,8 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
               </label>
               <textarea
                 id="assistance-typed-situation"
-                className="form-textarea"
-                rows={4}
+                className="form-textarea citizen-assistance-main-textarea"
+                rows={5}
                 placeholder="Example: पानी मेरे घर में घुस रहा है। मेरे परिवार में चार लोग हैं और हमें सुरक्षित स्थान पर जाने के लिए मदद चाहिए।"
                 value={typedSituation}
                 onChange={(e) => {
@@ -550,26 +609,31 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
                 )}
               </div>
 
-              {/* Editable Voice Transcript */}
-              {(voiceTranscript || audioBlob) && (
-                <div style={{ marginTop: '0.75rem' }}>
-                  <label className="citizen-assistance-label" htmlFor="assistance-voice-transcript">
-                    Voice Transcript <span className="hint">(you can review and edit before AI extraction)</span>
+              {/* Editable Voice Transcript (always accessible in Voice mode so user can review, edit, or paste) */}
+              <div style={{ marginTop: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.25rem' }}>
+                  <label className="citizen-assistance-label" htmlFor="assistance-voice-transcript" style={{ marginBottom: 0 }}>
+                    Voice Transcript <span className="hint">(review and edit before AI extraction)</span>
                   </label>
-                  <textarea
-                    id="assistance-voice-transcript"
-                    className="form-textarea"
-                    rows={3}
-                    placeholder="Your spoken words will appear here. You can make corrections before clicking Review Extracted Information."
-                    value={voiceTranscript}
-                    onChange={(e) => {
-                      setVoiceTranscript(e.target.value);
-                      if (aiError) setAiError(null);
-                    }}
-                    style={{ fontSize: '0.88rem' }}
-                  />
+                  {transcriptionProvider && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#065f46', background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px' }}>
+                      Transcribed via {transcriptionProvider}
+                    </span>
+                  )}
                 </div>
-              )}
+                <textarea
+                  id="assistance-voice-transcript"
+                  className="form-textarea citizen-assistance-main-textarea"
+                  rows={4}
+                  placeholder="Your spoken words will appear here after recording (or you may type/paste a voice transcript directly to test). You can edit corrections before clicking Review Extracted Information."
+                  value={voiceTranscript}
+                  onChange={(e) => {
+                    setVoiceTranscript(e.target.value);
+                    if (aiError) setAiError(null);
+                  }}
+                  style={{ fontSize: '0.88rem' }}
+                />
+              </div>
             </div>
           )}
 
@@ -634,17 +698,25 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
                 <span
                   style={{
                     fontSize: '0.72rem',
-                    background: '#fef3c7',
-                    color: '#92400e',
-                    padding: '2px 8px',
+                    background: '#ecfdf5',
+                    color: '#065f46',
+                    border: '1px solid #a7f3d0',
+                    padding: '3px 9px',
                     borderRadius: '999px',
                     fontWeight: 700,
-                    textTransform: 'uppercase'
+                    letterSpacing: '0.02em'
                   }}
                 >
-                  {aiExtractedData.provider || 'AI Extracted'}
+                  Gemini AI extraction completed • {aiExtractedData.provider || 'Google Gemini'}
                 </span>
               </div>
+
+              {aiExtractedData.error && (
+                <div className="citizen-assistance-error-banner" style={{ marginBottom: '0.75rem', background: '#fffbeb', borderColor: '#fde68a', color: '#92400e' }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                  <span>{aiExtractedData.error}</span>
+                </div>
+              )}
 
               {/* 1. Situation Summary */}
               <div className="citizen-assistance-review-full" style={{ marginBottom: '0.75rem' }}>
@@ -660,7 +732,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
                 <div className="citizen-assistance-review-item">
                   <span className="citizen-assistance-review-item-label">2. Type of Assistance Needed</span>
                   <p className="citizen-assistance-review-item-val" style={{ color: '#8b3a2b' }}>
-                    {aiExtractedData.category_label || aiExtractedData.category}
+                    {aiExtractedData.category_label || aiExtractedData.assistance_type || aiExtractedData.category}
                   </p>
                 </div>
 
@@ -689,15 +761,25 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
                 <div className="citizen-assistance-review-item">
                   <span className="citizen-assistance-review-item-label">5. Current Location or Landmark</span>
                   <p className="citizen-assistance-review-item-val">
-                    {aiExtractedData.location_description || <span style={{ color: '#b45309', fontStyle: 'italic' }}>Not provided in description</span>}
+                    {aiExtractedData.location_description || aiExtractedData.current_location_or_landmark || <span style={{ color: '#b45309', fontStyle: 'italic' }}>Not provided in description</span>}
                   </p>
+                  {aiExtractedData.current_location && aiExtractedData.landmark && (
+                    <small style={{ display: 'block', fontSize: '0.74rem', color: '#6e5c53', marginTop: 2 }}>
+                      Area: {aiExtractedData.current_location} • Landmark: {aiExtractedData.landmark}
+                    </small>
+                  )}
+                  {aiExtractedData.location_needs_confirmation && (aiExtractedData.location_description || aiExtractedData.current_location_or_landmark) && (
+                    <small style={{ display: 'block', fontSize: '0.74rem', color: '#b45309', marginTop: 2, fontWeight: 600 }}>
+                      ⚠️ Residential location identified. Please confirm this is where rescue is needed.
+                    </small>
+                  )}
                 </div>
 
                 {/* 6. Contact Phone */}
                 <div className="citizen-assistance-review-item">
                   <span className="citizen-assistance-review-item-label">6. Contact Phone Number</span>
                   <p className="citizen-assistance-review-item-val">
-                    {aiExtractedData.contact_phone || <span style={{ color: '#92400e', fontStyle: 'italic' }}>Not provided</span>}
+                    {aiExtractedData.contact_phone || aiExtractedData.contact_phone_number || <span style={{ color: '#92400e', fontStyle: 'italic' }}>Not provided</span>}
                   </p>
                 </div>
 
@@ -705,10 +787,37 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
                 <div className="citizen-assistance-review-item">
                   <span className="citizen-assistance-review-item-label">7. Additional Needs</span>
                   <p className="citizen-assistance-review-item-val" style={{ fontSize: '0.82rem' }}>
-                    {aiExtractedData.special_notes || <span style={{ color: '#92400e', fontStyle: 'italic' }}>None specified</span>}
+                    {aiExtractedData.special_notes || (aiExtractedData.additional_needs && aiExtractedData.additional_needs.length > 0 ? aiExtractedData.additional_needs.join(', ') : <span style={{ color: '#92400e', fontStyle: 'italic' }}>None specified</span>)}
                   </p>
                 </div>
+
+                {/* Emergency Conditions */}
+                {aiExtractedData.emergency_conditions && aiExtractedData.emergency_conditions.length > 0 && (
+                  <div className="citizen-assistance-review-item" style={{ gridColumn: '1 / -1' }}>
+                    <span className="citizen-assistance-review-item-label">Emergency Conditions Reported</span>
+                    <p className="citizen-assistance-review-item-val" style={{ fontSize: '0.82rem' }}>
+                      {aiExtractedData.emergency_conditions.join(' • ')}
+                    </p>
+                  </div>
+                )}
               </div>
+
+              {/* Clarification Questions */}
+              {aiExtractedData.clarification_questions && aiExtractedData.clarification_questions.length > 0 && (
+                <div className="citizen-assistance-review-full" style={{ marginBottom: '0.85rem', borderColor: '#bfdbfe', background: '#eff6ff' }}>
+                  <span className="citizen-assistance-review-item-label" style={{ color: '#1e40af' }}>
+                    Questions for You to Verify
+                  </span>
+                  <ul className="citizen-assistance-missing-list">
+                    {aiExtractedData.clarification_questions.map((q, idx) => (
+                      <li key={idx} className="citizen-assistance-missing-item" style={{ color: '#1e3a8a' }}>
+                        <HelpCircle size={13} color="#2563eb" style={{ flexShrink: 0 }} />
+                        <span>{q}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {/* 8. Information Still Needed */}
               {aiExtractedData.missing_information && aiExtractedData.missing_information.length > 0 && (
@@ -727,9 +836,9 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
                 </div>
               )}
 
-              {/* Original citizen statement trace */}
-              <div style={{ fontSize: '0.78rem', color: '#78350f', borderTop: '1px dashed #fde68a', paddingTop: '0.5rem', marginBottom: '0.5rem' }}>
-                <strong>Original Statement:</strong> "{(typedSituation || voiceTranscript).slice(0, 160)}{(typedSituation || voiceTranscript).length > 160 ? '...' : ''}"
+              {/* Original citizen statement / voice transcript shown separately for side-by-side comparison */}
+              <div style={{ fontSize: '0.78rem', color: '#78350f', borderTop: '1px dashed #fde68a', paddingTop: '0.5rem', marginBottom: '0.5rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                <strong>Original Transcript / Statement:</strong> "{[typedSituation.trim(), voiceTranscript.trim()].filter(Boolean).join('\n')}"
               </div>
 
               {/* Review Actions */}
@@ -772,7 +881,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
         </div>
 
         {/* ── Section A — Category Selector (Preserved) ── */}
-        <div className="citizen-assistance-section">
+        <div className="citizen-assistance-section citizen-assistance-section-card">
           <div className="citizen-assistance-section-title">
             A. Type of Assistance Needed <span className="req">*</span>
           </div>
@@ -806,88 +915,118 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
           </div>
         </div>
 
-        {/* ── Section B — Headcount & Urgency Level (Preserved) ── */}
-        <div className="citizen-assistance-section">
-          <div className="citizen-assistance-section-title">B. Urgency &amp; Group Size</div>
-          <div className="citizen-assistance-grid-2">
-            <div className="citizen-assistance-group no-mb">
-              <label className="citizen-assistance-label" htmlFor="assistance-headcount-input">
-                Number of People <span className="hint">(headcount)</span>
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                id="assistance-headcount-input"
-                className="form-input"
-                value={headcount}
-                onChange={(e) => setHeadcount(e.target.value)}
-                required
-              />
-            </div>
+        {/* ── Sections B & C — Responsive Two-Column Row on Desktop ── */}
+        <div className="citizen-assistance-sections-row">
+          {/* ── Section B — Headcount & Urgency Level (Preserved) ── */}
+          <div className="citizen-assistance-section citizen-assistance-section-card">
+            <div className="citizen-assistance-section-title">B. Urgency &amp; Group Size</div>
+            <div className="citizen-assistance-grid-2">
+              <div className="citizen-assistance-group no-mb">
+                <label className="citizen-assistance-label" htmlFor="assistance-headcount-input">
+                  Number of People <span className="hint">(headcount)</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  id="assistance-headcount-input"
+                  className="form-input"
+                  value={headcount}
+                  onChange={(e) => setHeadcount(e.target.value)}
+                  required
+                />
+              </div>
 
-            <div className="citizen-assistance-group no-mb">
-              <label className="citizen-assistance-label" htmlFor="assistance-urgency-select">
-                Urgency Level
-              </label>
-              <select
-                id="assistance-urgency-select"
-                className="form-select"
-                value={urgencyLevel}
-                onChange={(e) => setUrgencyLevel(e.target.value)}
-              >
-                <option value="Critical">Critical (Immediate Danger)</option>
-                <option value="High">High (Urgent Response)</option>
-                <option value="Medium">Medium (Non-life-threatening)</option>
-              </select>
+              <div className="citizen-assistance-group no-mb">
+                <label className="citizen-assistance-label" htmlFor="assistance-urgency-select">
+                  Urgency Level
+                </label>
+                <select
+                  id="assistance-urgency-select"
+                  className="form-select"
+                  value={urgencyLevel}
+                  onChange={(e) => setUrgencyLevel(e.target.value)}
+                >
+                  <option value="Critical">Critical (Immediate Danger)</option>
+                  <option value="High">High (Urgent Response)</option>
+                  <option value="Medium">Medium (Non-life-threatening)</option>
+                </select>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* ── Section C — Location & Contact Details (Preserved) ── */}
-        <div className="citizen-assistance-section">
-          <div className="citizen-assistance-section-title">C. Location &amp; Contact Details</div>
+          {/* ── Section C — Location & Contact Details (Preserved) ── */}
+          <div className="citizen-assistance-section citizen-assistance-section-card">
+            <div className="citizen-assistance-section-title">C. Location &amp; Contact Details</div>
 
-          {/* Location Landmark */}
-          <div className="citizen-assistance-group">
-            <label className="citizen-assistance-label" htmlFor="assistance-location-input">
-              Your Current Location or Landmark <span className="req">*</span>
-            </label>
-            <input
-              type="text"
-              id="assistance-location-input"
-              className={`form-input${errorMessage && !locationDesc.trim() ? ' input-error' : ''}`}
-              placeholder="e.g. 2nd Floor, Apt 4B, Near Market Bridge"
-              value={locationDesc}
-              onChange={(e) => {
-                setLocationDesc(e.target.value);
-                if (errorMessage) setErrorMessage(null);
-              }}
-              required
-            />
-            <small className="citizen-assistance-field-helper">
-              Provide cross streets, building names, or visible landmarks to help responders reach you.
-            </small>
-          </div>
+            <div className="citizen-assistance-grid-2">
+              {/* Location Landmark */}
+              <div className="citizen-assistance-group no-mb">
+                <label className="citizen-assistance-label" htmlFor="assistance-location-input">
+                  Your Current Location or Landmark <span className="req">*</span>
+                </label>
+                <input
+                  type="text"
+                  id="assistance-location-input"
+                  className={`form-input${errorMessage && !locationDesc.trim() ? ' input-error' : ''}`}
+                  placeholder="e.g. 2nd Floor, Apt 4B, Near Market Bridge"
+                  value={locationDesc}
+                  onChange={(e) => {
+                    setLocationDesc(e.target.value);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  required
+                />
+                {errorMessage && !locationDesc.trim() && (
+                  <span id="assistance-location-error" style={{ color: '#dc2626', fontSize: '0.80rem', fontWeight: 600, display: 'block', marginTop: '4px' }}>
+                    {errorMessage}
+                  </span>
+                )}
+                <small className="citizen-assistance-field-helper">
+                  Provide cross streets, building names, or visible landmarks to help responders reach you.
+                </small>
+                {registeredLocation && (
+                  <div style={{ marginTop: '0.45rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        if (!locationDesc.trim()) {
+                          setLocationDesc(registeredLocation);
+                        } else if (!locationDesc.includes(registeredLocation)) {
+                          setLocationDesc(`${locationDesc}, ${registeredLocation}`);
+                        }
+                        if (errorMessage) setErrorMessage(null);
+                      }}
+                      style={{ fontSize: '0.78rem', padding: '3px 9px', display: 'inline-flex', alignItems: 'center', gap: '5px', maxWidth: '100%', flexWrap: 'wrap' }}
+                    >
+                      <MapPin size={12} style={{ flexShrink: 0 }} />
+                      <span>Insert registered location: {registeredLocation}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
-          {/* Phone Number */}
-          <div className="citizen-assistance-group no-mb">
-            <label className="citizen-assistance-label" htmlFor="assistance-phone-input">
-              Contact Phone Number <span className="hint">(optional)</span>
-            </label>
-            <input
-              type="tel"
-              id="assistance-phone-input"
-              className="form-input"
-              placeholder="e.g. +91 98765 43210"
-              value={contactPhone}
-              onChange={(e) => setContactPhone(e.target.value)}
-            />
+              {/* Phone Number */}
+              <div className="citizen-assistance-group no-mb">
+                <label className="citizen-assistance-label" htmlFor="assistance-phone-input">
+                  Contact Phone Number <span className="hint">(optional)</span>
+                </label>
+                <input
+                  type="tel"
+                  id="assistance-phone-input"
+                  className="form-input"
+                  placeholder="e.g. +91 98765 43210"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                />
+              </div>
+            </div>
           </div>
         </div>
 
         {/* ── Section D — Additional Specifics (Preserved) ── */}
-        <div className="citizen-assistance-section" style={{ marginBottom: 0 }}>
+        <div className="citizen-assistance-section citizen-assistance-section-card" style={{ marginBottom: '0.5rem' }}>
           <div className="citizen-assistance-section-title">
             D. Additional Specifics <span className="hint">(optional)</span>
           </div>
@@ -907,6 +1046,12 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
         </div>
 
         {/* ── Active Confirmation Checkbox ── */}
+        {errorMessage && (
+          <div className="citizen-assistance-error-banner" role="alert" style={{ margin: '0.75rem 0' }}>
+            <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+            <span>{errorMessage}</span>
+          </div>
+        )}
         <div className="citizen-assistance-confirm-box">
           <input
             type="checkbox"

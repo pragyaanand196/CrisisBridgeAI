@@ -2655,3 +2655,497 @@
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════
+   Citizen Emergency Assistance Requests Page
+   Matches Screenshot 2 Visual Layout & Color Scheme
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.citizen-assistance-page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 1.5rem 1.75rem 3rem;
+  box-sizing: border-box;
+}
+
+/* Header with Vertical Accent Bar */
+.citizen-assistance-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+  flex-wrap: wrap;
+}
+
+.citizen-header-text-block {
+  flex: 1;
+  min-width: 260px;
+}
+
+.citizen-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.citizen-title-accent-bar {
+  width: 4px;
+  height: 28px;
+  background: var(--color-terracotta, #8b3a2b);
+  border-radius: 2px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.citizen-assistance-title {
+  margin: 0;
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: #22120c;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.citizen-assistance-subtitle {
+  margin: 4px 0 0 16px;
+  font-size: 0.92rem;
+  color: #6b5a52;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.btn-new-assistance {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.65rem 1.25rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+  background: #8b3a2b;
+  color: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(139, 58, 43, 0.25);
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.btn-new-assistance:hover {
+  background: #732f22;
+  transform: translateY(-1px);
+}
+
+/* ── 3 Summary KPI Cards ── */
+.assistance-summary-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+.assistance-summary-card {
+  background: #ffffff;
+  border: 1px solid #ede5da;
+  border-radius: 12px;
+  padding: 1.2rem 1.5rem;
+  box-shadow: 0 2px 8px rgba(44, 26, 20, 0.04);
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.assistance-summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(44, 26, 20, 0.08);
+}
+
+.summary-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.summary-details {
+  display: flex;
+  flex-direction: column;
+}
+
+.summary-label {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: #5a4840;
+  margin-bottom: 2px;
+}
+
+.summary-value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #22120c;
+  line-height: 1.1;
+}
+
+/* ── Request Cards Stack ── */
+.assistance-requests-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.assistance-request-card {
+  background: #ffffff;
+  border: 1px solid #ede5da;
+  border-left: 4px solid #ea580c;
+  border-radius: 12px;
+  padding: 1.35rem 1.6rem;
+  box-shadow: 0 2px 10px rgba(44, 26, 20, 0.04);
+  transition: box-shadow 0.15s ease;
+}
+
+.assistance-request-card:hover {
+  box-shadow: 0 4px 16px rgba(44, 26, 20, 0.08);
+}
+
+.assistance-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.assistance-card-badges-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Pill badges */
+.request-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 20px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.request-pill-badge .badge-bullet {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.request-pill-badge.status-pending {
+  background: #f5f0eb;
+  color: #4a3830;
+}
+.request-pill-badge.status-pending .badge-bullet {
+  background: #4a3830;
+}
+
+.request-pill-badge.status-acknowledged {
+  background: #fef3c7;
+  color: #92400e;
+}
+.request-pill-badge.status-acknowledged .badge-bullet {
+  background: #d97706;
+}
+
+.request-pill-badge.status-dispatched {
+  background: #faeee9;
+  color: #8b3a2b;
+}
+.request-pill-badge.status-dispatched .badge-bullet {
+  background: #8b3a2b;
+}
+
+.request-pill-badge.status-resolved {
+  background: #dcfce7;
+  color: #166534;
+}
+.request-pill-badge.status-resolved .badge-bullet {
+  background: #16a34a;
+}
+
+.request-pill-badge.urgency-high,
+.request-pill-badge.urgency-critical {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.request-pill-badge.urgency-high .badge-bullet,
+.request-pill-badge.urgency-critical .badge-bullet {
+  background: #dc2626;
+}
+
+.request-pill-badge.urgency-medium {
+  background: #fff7ed;
+  color: #c2410c;
+}
+.request-pill-badge.urgency-medium .badge-bullet {
+  background: #ea580c;
+}
+
+.request-identifier-meta {
+  font-size: 0.8rem;
+  color: #8c7e75;
+  font-weight: 500;
+}
+
+.assistance-contact-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.86rem;
+  color: #5a4840;
+  font-weight: 500;
+}
+
+.assistance-category-title {
+  margin: 0.4rem 0 0.35rem 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #22120c;
+  line-height: 1.3;
+}
+
+.assistance-location-row {
+  margin: 0 0 0.85rem 0;
+  font-size: 0.88rem;
+  color: #5a4840;
+  line-height: 1.4;
+}
+
+.assistance-special-notes {
+  margin: -0.35rem 0 0.85rem 0;
+  font-size: 0.84rem;
+  color: #78350f;
+  background: #fefce8;
+  border-left: 3px solid #eab308;
+  padding: 6px 10px;
+  border-radius: 4px;
+}
+
+/* Status Banner */
+.assistance-status-banner {
+  border-radius: 8px;
+  padding: 0.9rem 1.15rem;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.status-banner-pending {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+
+.status-banner-acknowledged {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
+.status-banner-resolved {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+}
+
+.status-banner-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.status-banner-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.status-banner-desc {
+  font-size: 0.82rem;
+  color: #78350f;
+  line-height: 1.35;
+}
+
+/* Dispatched actionable container */
+.assistance-dispatched-box {
+  background: #faf7f2;
+  border: 1px solid #ede5da;
+  border-radius: 8px;
+  padding: 1rem 1.15rem;
+  margin-top: 0.5rem;
+}
+
+.dispatched-header-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 0.75rem;
+}
+
+.dispatched-title {
+  font-size: 0.94rem;
+  color: #22120c;
+  display: block;
+}
+
+.dispatched-meta {
+  font-size: 0.78rem;
+  color: #786b63;
+  display: block;
+}
+
+.verification-success-alert {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.verification-success-title {
+  font-size: 0.86rem;
+  color: #166534;
+  display: block;
+}
+
+.verification-success-time {
+  font-size: 0.78rem;
+  color: #15803d;
+}
+
+.verification-pending-action {
+  margin-top: 0.5rem;
+}
+
+.verification-not-arrived-alert {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.not-arrived-title {
+  font-size: 0.86rem;
+  color: #991b1b;
+  display: block;
+}
+
+.not-arrived-desc {
+  font-size: 0.78rem;
+  color: #b91c1c;
+}
+
+.verification-prompt-section {
+  border-top: 1px solid #ede5da;
+  padding-top: 0.85rem;
+}
+
+.verification-prompt-heading {
+  margin: 0 0 4px 0;
+  font-size: 0.92rem;
+  color: #22120c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.verification-prompt-subtitle {
+  margin: 0 0 0.75rem 0;
+  font-size: 0.8rem;
+  color: #786b63;
+}
+
+.verification-action-buttons {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+/* Empty State Card */
+.assistance-empty-card {
+  background: #ffffff;
+  border: 1px solid #ede5da;
+  border-radius: 12px;
+  padding: 3rem 2rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  box-shadow: 0 2px 10px rgba(44, 26, 20, 0.04);
+}
+
+.assistance-empty-icon-box {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #faeee9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+}
+
+.assistance-empty-heading {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #22120c;
+}
+
+.assistance-empty-desc {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #6b5a52;
+  max-width: 520px;
+  line-height: 1.5;
+}
+
+/* Responsive adjustments */
+@media (max-width: 900px) {
+  .assistance-summary-cards {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+  }
+  .assistance-summary-card {
+    padding: 1rem 1.15rem;
+  }
+}
+
+@media (max-width: 680px) {
+  .assistance-summary-cards {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+  .citizen-assistance-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .btn-new-assistance {
+    width: 100%;
+    justify-content: center;
+  }
+  .citizen-assistance-page {
+    padding: 1rem 0.85rem 2.5rem;
+  }
+}
+
+

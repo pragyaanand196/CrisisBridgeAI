@@ -17,11 +17,21 @@ def run_safe_migrations():
         ("acknowledged_at", "DATETIME"),
         ("dispatched_by_id", "INTEGER REFERENCES users(id)"),
         ("dispatched_at", "DATETIME"),
+        ("dispatched_unit_notes", "TEXT"),
         ("citizen_verification_status", "VARCHAR(50)"),
         ("citizen_verified_at", "DATETIME"),
         ("citizen_verification_notes", "TEXT"),
         ("resolved_by_id", "INTEGER REFERENCES users(id)"),
-        ("resolution_notes", "TEXT")
+        ("resolved_at", "DATETIME"),
+        ("resolution_notes", "TEXT"),
+        # Generative AI fields added for Request Emergency Assistance feature
+        ("original_description", "TEXT"),
+        ("voice_transcript", "TEXT"),
+        ("detected_language", "VARCHAR(50)"),
+        ("ai_summary", "TEXT"),
+        ("ai_extracted_data", "TEXT"),
+        ("ai_reviewed", "INTEGER DEFAULT 0"),
+        ("ai_processing_status", "VARCHAR(50)"),
     ]
     
     with engine.connect() as conn:
@@ -142,6 +152,29 @@ def run_safe_migrations():
                     conn.rollback()
                 except Exception:
                     pass
-    
+
+        # citizen_responses columns that may be missing in older databases
+        citizen_response_cols = [
+            ("updated_at", "DATETIME"),
+        ]
+        for col_name, col_type in citizen_response_cols:
+            try:
+                conn.execute(text(f"SELECT {col_name} FROM citizen_responses LIMIT 1"))
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                try:
+                    conn.execute(text(f"ALTER TABLE citizen_responses ADD COLUMN {col_name} {col_type}"))
+                    conn.commit()
+                    logger.info(f"Safely added column '{col_name}' to table 'citizen_responses'")
+                except Exception as alter_err:
+                    logger.warning(f"Could not add '{col_name}' to citizen_responses: {alter_err}")
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+
     logger.info("Safe additive migrations complete.")
 

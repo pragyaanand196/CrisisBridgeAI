@@ -52,6 +52,8 @@ export function ActiveWarningCard({
   onLanguageChange,
   defaultLanguage = 'en',
   userResponseState = null,
+  registeredLocation = '',
+  contactPhoneDefault = '',
   loading = false
 }) {
   const [language, setLanguage]             = useState(defaultLanguage || 'en');
@@ -401,7 +403,11 @@ export function ActiveWarningCard({
           <button
             type="button"
             className="citizen-action-btn btn-help"
-            onClick={() => setIsHelpModalOpen(true)}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsHelpModalOpen(true);
+            }}
             disabled={loading}
           >
             <AlertOctagon size={24} />
@@ -471,6 +477,10 @@ export function ActiveWarningCard({
         onClose={() => setIsHelpModalOpen(false)}
         warningId={warning.id}
         zoneId={warning.response_zone_id || warning.zone_id || null}
+        affectedArea={warning.area_name || warning.target_area || ''}
+        warningTitle={warning.title || ''}
+        registeredLocation={registeredLocation || ''}
+        contactPhoneDefault={contactPhoneDefault || ''}
         onSubmitHelp={(data) => {
           onSubmitAssistance(data);
           setIsHelpModalOpen(false);

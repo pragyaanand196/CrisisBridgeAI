@@ -17,6 +17,7 @@ import { AbstractGradientBackground } from './components/common/AbstractGradient
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { CitizenDashboard } from './pages/CitizenDashboard';
+import { CitizenAssistanceRequests } from './pages/CitizenAssistanceRequests';
 import { AuthorityDashboard } from './pages/AuthorityDashboard';
 import { CreateWarningPage } from './pages/CreateWarningPage';
 import { AuthorityWarningDetail } from './pages/AuthorityWarningDetail';
@@ -45,11 +46,12 @@ function AuthenticatedLayoutInner({ children }) {
   const location = useLocation();
   const isAuthorityDashboard = location.pathname === '/authority';
   const isCitizenDashboard = location.pathname === '/citizen';
+  const isCitizenPortal = location.pathname.startsWith('/citizen');
   const isDashboard = isAuthorityDashboard || isCitizenDashboard;
 
   return (
     <div
-      className={`app-layout has-sidebar${collapsed ? ' sidebar-is-collapsed' : ''}${isCitizenDashboard ? ' app-layout--citizen' : ''}`}
+      className={`app-layout has-sidebar${collapsed ? ' sidebar-is-collapsed' : ''}${isCitizenPortal ? ' app-layout--citizen' : ''}`}
       style={{ '--sidebar-width': `${effectiveWidth}px` }}
     >
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
@@ -206,6 +208,22 @@ export function App() {
                 element={
                   <ProtectedRoute requireRole="citizen">
                     <CitizenDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/citizen/assistance"
+                element={
+                  <ProtectedRoute requireRole="citizen">
+                    <CitizenAssistanceRequests />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/citizen/requests"
+                element={
+                  <ProtectedRoute requireRole="citizen">
+                    <CitizenAssistanceRequests />
                   </ProtectedRoute>
                 }
               />
