@@ -172,4 +172,112 @@ class NotificationService:
 
         return created_notifications
 
+    async def create_authority_notifications_for_assistance_feedback(
+        self,
+        db: Session,
+        request: AssistanceRequest,
+        citizen: User,
+        assistance_arrived: bool
+    ) -> List[AuthorityNotification]:
+        """Creates persistent authority follow-up notifications for citizen arrival feedback."""
+        created_notifications = []
+        event_type = "CITIZEN_ARRIVAL_CONFIRMED" if assistance_arrived else "CITIZEN_TEAM_NOT_ARRIVED"
+
+        try:
+            warning = db.query(Warning).filter(Warning.id == request.warning_id).first()
+            authorities = db.query(User).filter(
+                User.role.in_(["authority", "administrator"]),
+                User.is_active == True
+            ).all()
+            recipient_ids = set()
+
+            if warning and warning.issuing_authority_id:
+                recipient_ids.add(warning.issuing_authority_id)
+
+            location_lower = (request.location_description or "").lower()
+            area_lower = (warning.area_name or "").lower() if warning else ""
+            matched_jurisdiction = False
+            for authority in authorities:
+                if authority.role == "administrator":
+                    recipient_ids.add(authority.id)
+                    continue
+                if authority.jurisdiction:
+                    jurisdiction = authority.jurisdiction.lower().strip()
+                    if jurisdiction in location_lower or jurisdiction in area_lower:
+                        recipient_ids.add(authority.id)
+                        matched_jurisdiction = True
+
+            if not matched_jurisdiction and not (warning and warning.issuing_authority_id):
+                recipient_ids.update(
+                    authority.id for authority in authorities if authority.role == "authority"
+                )
+
+            now = datetime.utcnow()
+            if assistance_arrived:
+                title = f"Citizen Confirmed Arrival: Assistance Request #{request.id}"
+                message = (
+                    f"{citizen.full_name} confirmed that the response team reached their location "
+                    f"for assistance request #{request.id}. Awaiting authority review."
+                )
+                urgency = "Medium"
+            else:
+                title = f"Urgent Follow-up: Team Not Arrived - Request #{request.id}"
+                message = (
+                    f"{citizen.full_name} reported that the response team has not arrived at "
+                    f"{request.location_description}. Contact: {request.contact_phone or 'Not provided'}."
+                )
+                urgency = "Critical"
+
+            for recipient_id in recipient_ids:
+                existing = db.query(AuthorityNotification).filter(
+                    AuthorityNotification.recipient_id == recipient_id,
+                    AuthorityNotification.assistance_request_id == request.id,
+                    AuthorityNotification.event_type == event_type
+                ).first()
+                if existing:
+                    continue
+
+                notif = AuthorityNotification(
+                    recipient_id=recipient_id,
+                    assistance_request_id=request.id,
+                    event_type=event_type,
+                    title=title,
+                    message=message,
+                    urgency=urgency,
+                    category=request.category,
+                    location_description=request.location_description,
+                    citizen_name=citizen.full_name,
+                    headcount=request.headcount,
+                    is_read=False,
+                    created_at=now
+                )
+                db.add(notif)
+                created_notifications.append(notif)
+
+            if created_notifications:
+                db.commit()
+                for notif in created_notifications:
+                    db.refresh(notif)
+
+                payload = {
+                    "assistance_request_id": request.id,
+                    "event_type": event_type,
+                    "title": title,
+                    "message": message,
+                    "urgency": urgency,
+                    "citizen_name": citizen.full_name,
+                    "location_description": request.location_description,
+                    "recipient_ids": list(recipient_ids),
+                    "created_at": now.isoformat()
+                }
+                await ws_manager.broadcast("AUTHORITY_NOTIFICATION_CREATED", payload, target_role="authority")
+                await ws_manager.broadcast("AUTHORITY_NOTIFICATION_CREATED", payload, target_role="administrator")
+        except Exception as err:
+            logger.error(
+                f"Failed to create authority feedback notification for request #{request.id}: {err}",
+                exc_info=True
+            )
+
+        return created_notifications
+
 notification_service = NotificationService()

@@ -1,6 +1,8 @@
 import os
+import secrets
 from typing import List
 from dotenv import load_dotenv
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 _BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -40,12 +42,17 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     
     # Database Configuration: PostgreSQL (production) or SQLite (fallback)
-    DATABASE_URL: str = os.getenv("DATABASE_URL") if os.getenv("DATABASE_URL") and "sqlite:///." not in os.getenv("DATABASE_URL") else _DEFAULT_DB_URL
+    DATABASE_URL: str = os.getenv("DATABASE_URL") or _DEFAULT_DB_URL
     
     # JWT Authentication
-    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "crisisbridge-super-secret-production-key-change-in-env-987654321")
+    JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(32)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
+    @field_validator("JWT_SECRET_KEY", mode="before")
+    @classmethod
+    def provide_ephemeral_jwt_secret_when_unset(cls, value: str) -> str:
+        return value.strip() if value and value.strip() else secrets.token_urlsafe(32)
     
     # AI Provider Configuration (Emergency Assistance uses Google Gemini exclusively)
     AI_PROVIDER: str = os.getenv("AI_PROVIDER", "gemini").lower()
@@ -103,7 +110,7 @@ class Settings(BaseSettings):
         return ""
 
     class Config:
-        env_file = (
+        env_file = () if os.getenv("PYTHON_DOTENV_DISABLED") == "1" else (
             os.path.join(_BASE_DIR, ".env"),
             os.path.join(_BASE_DIR, "..", ".env"),
             ".env"

@@ -14,6 +14,7 @@ from backend.app.schemas.assistance import (
     AssistanceDispatch,
     AssistanceVerifyArrival,
     AssistanceResolve,
+    AssistanceFeedbackReview,
     AssistanceUnderstandingRequest,
     AssistanceUnderstandingResponse,
     AudioTranscriptionResponse
@@ -620,11 +621,30 @@ async def verify_assistance_arrival(
     if not req:
         raise HTTPException(status_code=404, detail="Assistance request not found.")
 
-    # Ownership check: citizen must be the requester or admin
-    if req.user_id and req.user_id != current_user.id and current_user.role not in ["administrator", "authority"]:
+    if req.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not authorized to verify an assistance request belonging to another citizen."
+        )
+
+    if req.status != "Dispatched":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Citizen feedback can only be submitted for a dispatched assistance request."
+        )
+
+    has_existing_feedback = req.citizen_verified_at is not None or req.citizen_verification_status in {
+        "Assistance Arrived",
+        "Assistance Not Arrived"
+    }
+    may_update_non_arrival = (
+        req.citizen_verification_status == "Assistance Not Arrived"
+        and verify_in.assistance_arrived
+    )
+    if has_existing_feedback and not may_update_non_arrival:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Citizen feedback has already been submitted for this assistance request."
         )
 
     now = datetime.utcnow()
@@ -635,6 +655,14 @@ async def verify_assistance_arrival(
 
     req.citizen_verified_at = now
     req.citizen_verification_notes = verify_in.citizen_feedback_notes
+    req.authority_feedback_reviewed_by_id = None
+    req.authority_feedback_reviewed_at = None
+    req.authority_feedback_review_notes = None
+    req.authority_feedback_review_status = (
+        "Arrival Confirmed - Awaiting Authority Review"
+        if verify_in.assistance_arrived
+        else "Urgent Follow-up Required - Citizen Reports Team Not Arrived"
+    )
     req.updated_at = now
 
     db.commit()
@@ -661,6 +689,13 @@ async def verify_assistance_arrival(
         "location_description": req.location_description
     })
 
+    await notification_service.create_authority_notifications_for_assistance_feedback(
+        db=db,
+        request=req,
+        citizen=current_user,
+        assistance_arrived=verify_in.assistance_arrived
+    )
+
     log_audit_event(
         db=db,
         event_type="ASSISTANCE_VERIFIED_BY_CITIZEN",
@@ -668,6 +703,56 @@ async def verify_assistance_arrival(
         entity_id=req.id,
         user=current_user,
         summary=f"Citizen {current_user.full_name} submitted verification: '{req.citizen_verification_status}' for request #{req.id} (Notes: {verify_in.citizen_feedback_notes or 'None'})"
+    )
+
+    return _enrich_assistance_out(req, db)
+
+@router.post("/{request_id}/review-feedback", response_model=AssistanceRequestOut)
+async def review_assistance_feedback(
+    request_id: int,
+    review_in: AssistanceFeedbackReview,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_authority)
+):
+    """Records an authority review of citizen arrival feedback without changing official status."""
+    req = db.query(AssistanceRequest).filter(AssistanceRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Assistance request not found.")
+
+    _verify_authority_jurisdiction(req, current_user, db)
+
+    if not req.citizen_verified_at:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Citizen arrival feedback is not available for this request."
+        )
+
+    now = datetime.utcnow()
+    req.authority_feedback_review_status = review_in.review_status
+    req.authority_feedback_reviewed_by_id = current_user.id
+    req.authority_feedback_reviewed_at = now
+    req.authority_feedback_review_notes = review_in.review_notes
+    req.updated_at = now
+
+    db.commit()
+    db.refresh(req)
+
+    await ws_manager.broadcast("ASSISTANCE_FEEDBACK_REVIEWED", {
+        "id": req.id,
+        "citizen_id": req.user_id,
+        "review_status": req.authority_feedback_review_status,
+        "review_notes": req.authority_feedback_review_notes,
+        "reviewed_by": current_user.full_name,
+        "reviewed_at": now.isoformat()
+    })
+
+    log_audit_event(
+        db=db,
+        event_type="ASSISTANCE_FEEDBACK_REVIEWED",
+        entity_type="AssistanceRequest",
+        entity_id=req.id,
+        user=current_user,
+        summary=f"Authority {current_user.full_name} reviewed citizen feedback for assistance request #{req.id}: {review_in.review_status}"
     )
 
     return _enrich_assistance_out(req, db)

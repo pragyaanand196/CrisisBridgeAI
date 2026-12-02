@@ -39,6 +39,10 @@ class AssistanceRequest(Base):
     citizen_verification_status = Column(String(50), nullable=True) # None, Pending Verification, Assistance Arrived, Assistance Not Arrived
     citizen_verified_at = Column(DateTime(timezone=True), nullable=True)
     citizen_verification_notes = Column(Text, nullable=True)
+    authority_feedback_review_status = Column(String(100), nullable=True)
+    authority_feedback_reviewed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    authority_feedback_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    authority_feedback_review_notes = Column(Text, nullable=True)
 
     # Authority Resolution
     resolved_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

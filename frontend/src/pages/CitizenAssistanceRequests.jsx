@@ -10,12 +10,9 @@ import {
   FileText,
   Clock,
   CheckCircle2,
-  MapPin,
   Phone,
-  Truck,
   AlertTriangle,
-  Radio,
-  LifeBuoy,
+  MessageSquare,
   Plus
 } from 'lucide-react';
 
@@ -26,10 +23,10 @@ export function CitizenAssistanceRequests() {
   const { requests, loading, error, refreshRequests, addRequest } = useAssistanceRequests();
   const [warnings, setWarnings] = useState([]);
   const [warningsLoading, setWarningsLoading] = useState(true);
-
-  // Assistance verification feedback inputs per request
-  const [verificationNotes, setVerificationNotes] = useState({});
-  const [verifyingState, setVerifyingState] = useState({});
+  const [selectedFilter, setSelectedFilter] = useState('total');
+  const [feedbackForms, setFeedbackForms] = useState({});
+  const [feedbackSelections, setFeedbackSelections] = useState({});
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState({});
 
   // Assistance modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -72,29 +69,6 @@ export function CitizenAssistanceRequests() {
     };
   }, [subscribe, addToast, user]);
 
-  // Handle citizen arrival verification
-  const handleVerifyAssistanceArrival = async (requestId, arrived) => {
-    const notes = verificationNotes[requestId] || '';
-    setVerifyingState((prev) => ({ ...prev, [requestId]: true }));
-    try {
-      await api.verifyAssistanceArrival(requestId, {
-        assistance_arrived: arrived,
-        citizen_feedback_notes: notes
-      });
-
-      if (arrived) {
-        addToast('Arrival verified: You confirmed emergency assistance has reached your location.', 'success', 8000);
-      } else {
-        addToast('Feedback logged: Disaster command center notified that assistance has not reached you yet.', 'warning', 8000);
-      }
-      await refreshRequests();
-    } catch (err) {
-      addToast(err.message || 'Failed to submit verification.', 'danger');
-    } finally {
-      setVerifyingState((prev) => ({ ...prev, [requestId]: false }));
-    }
-  };
-
   // Submit new emergency assistance request
   const handleSubmitNewAssistance = async (payload) => {
     setModalLoading(true);
@@ -123,12 +97,36 @@ export function CitizenAssistanceRequests() {
   };
 
   const formatRequestTime = (dateStr) => {
-    if (!dateStr) return '';
+    if (!dateStr) return '-';
     try {
       const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return '-';
       return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
     } catch {
-      return '';
+      return '-';
+    }
+  };
+
+  const submitCitizenFeedback = async (requestId, selection = feedbackSelections[requestId]) => {
+    if (!selection || feedbackSubmitting[requestId]) return;
+    setFeedbackSubmitting((current) => ({ ...current, [requestId]: true }));
+    try {
+      await api.verifyAssistanceArrival(requestId, {
+        assistance_arrived: selection === 'yes',
+        citizen_feedback_notes: null
+      });
+      await refreshRequests();
+      setFeedbackForms((current) => ({ ...current, [requestId]: false }));
+      setFeedbackSelections((current) => ({ ...current, [requestId]: null }));
+      addToast(
+        'Thank you. Your confirmation has been sent to the disaster management authority.',
+        'success',
+        9000
+      );
+    } catch (err) {
+      addToast(err.message || 'Could not submit your response.', 'danger');
+    } finally {
+      setFeedbackSubmitting((current) => ({ ...current, [requestId]: false }));
     }
   };
 
@@ -140,6 +138,17 @@ export function CitizenAssistanceRequests() {
   const totalRequests = requests.length;
   const pendingCount = requests.filter((r) => r.status === 'Pending').length;
   const resolvedCount = requests.filter((r) => r.status === 'Resolved').length;
+  const sortedRequests = [...requests].sort((a, b) => {
+    const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
+    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return bTime - aTime;
+    return (Number(b.id) || 0) - (Number(a.id) || 0);
+  });
+  const filteredRequests = selectedFilter === 'pending'
+    ? sortedRequests.filter((request) => request.status === 'Pending')
+    : selectedFilter === 'resolved'
+      ? sortedRequests.filter((request) => request.status === 'Resolved')
+      : sortedRequests;
 
   // Active warning for default modal association
   const defaultWarning = warnings[0] || null;
@@ -179,8 +188,12 @@ export function CitizenAssistanceRequests() {
 
       {/* ── 3 Horizontally Aligned Summary Cards ── */}
       <div className="assistance-summary-cards" aria-label="Assistance Summary Statistics">
-        {/* Card 1: Total Requests */}
-        <div className="assistance-summary-card">
+        <button
+          type="button"
+          className={`assistance-summary-card ${selectedFilter === 'total' ? 'is-active' : ''}`}
+          onClick={() => setSelectedFilter('total')}
+          aria-pressed={selectedFilter === 'total'}
+        >
           <div className="summary-icon-box icon-orange" aria-hidden="true">
             <FileText size={28} color="#ea580c" strokeWidth={2.2} />
           </div>
@@ -188,10 +201,14 @@ export function CitizenAssistanceRequests() {
             <span className="summary-label">Total Requests</span>
             <strong className="summary-value">{totalRequests}</strong>
           </div>
-        </div>
+        </button>
 
-        {/* Card 2: Pending */}
-        <div className="assistance-summary-card">
+        <button
+          type="button"
+          className={`assistance-summary-card ${selectedFilter === 'pending' ? 'is-active' : ''}`}
+          onClick={() => setSelectedFilter('pending')}
+          aria-pressed={selectedFilter === 'pending'}
+        >
           <div className="summary-icon-box icon-orange" aria-hidden="true">
             <Clock size={28} color="#ea580c" strokeWidth={2.2} />
           </div>
@@ -199,10 +216,14 @@ export function CitizenAssistanceRequests() {
             <span className="summary-label">Pending</span>
             <strong className="summary-value">{pendingCount}</strong>
           </div>
-        </div>
+        </button>
 
-        {/* Card 3: Resolved */}
-        <div className="assistance-summary-card">
+        <button
+          type="button"
+          className={`assistance-summary-card ${selectedFilter === 'resolved' ? 'is-active' : ''}`}
+          onClick={() => setSelectedFilter('resolved')}
+          aria-pressed={selectedFilter === 'resolved'}
+        >
           <div className="summary-icon-box icon-green" aria-hidden="true">
             <CheckCircle2 size={28} color="#16a34a" strokeWidth={2.2} />
           </div>
@@ -210,7 +231,7 @@ export function CitizenAssistanceRequests() {
             <span className="summary-label">Resolved</span>
             <strong className="summary-value">{resolvedCount}</strong>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* ── Requests List or Clean Empty State ── */}
@@ -224,246 +245,146 @@ export function CitizenAssistanceRequests() {
           </button>
         </div>
       )}
-      {requests.length === 0 && !error ? (
-        <div className="assistance-empty-card" role="region" aria-label="No Requests Found">
-          <div className="assistance-empty-icon-box" aria-hidden="true">
-            <LifeBuoy size={44} color="#8b3a2b" />
-          </div>
-          <h2 className="assistance-empty-heading">No emergency assistance requests submitted yet.</h2>
-          <p className="assistance-empty-desc">
-            You have not submitted any emergency assistance requests. If you or your family require urgent evacuation, medical aid, or emergency shelter during an active disaster, submit a request below.
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setIsModalOpen(true)}
-            style={{ marginTop: '0.75rem' }}
-          >
-            <span>Request Emergency Assistance</span>
-          </button>
-        </div>
-      ) : requests.length > 0 ? (
-        <div className="assistance-requests-stack" role="feed" aria-label="Submitted Emergency Requests List">
-          {requests.map((req) => {
-            const isPending = req.status === 'Pending';
-            const isAcknowledged = req.status === 'Acknowledged';
-            const isDispatched = req.status === 'Dispatched';
-            const isResolved = req.status === 'Resolved';
-            const hasVerifiedArrived = req.citizen_verification_status === 'Assistance Arrived';
-            const hasVerifiedNotArrived = req.citizen_verification_status === 'Assistance Not Arrived';
+      <div className="assistance-table-shell">
+        <div className="assistance-table-scroll" role="region" aria-label="Emergency assistance requests table" tabIndex="0">
+          <table className="assistance-requests-table">
+            <thead>
+              <tr>
+                <th scope="col">Request #</th>
+                <th scope="col">Type</th>
+                <th scope="col">Number of People</th>
+                <th scope="col">Location</th>
+                <th scope="col">Special Needs</th>
+                <th scope="col">Status</th>
+                <th scope="col">Submitted At</th>
+                <th scope="col">Contact</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRequests.length === 0 ? (
+                <tr>
+                  <td className="assistance-table-empty" colSpan="8">
+                    {error
+                      ? 'Unable to display requests.'
+                      : requests.length === 0
+                        ? 'No emergency assistance requests submitted yet.'
+                        : selectedFilter === 'pending'
+                          ? 'No pending requests found'
+                          : selectedFilter === 'resolved'
+                            ? 'No resolved requests found'
+                            : 'No assistance requests found'}
+                  </td>
+                </tr>
+              ) : filteredRequests.map((req) => {
+                const status = req.status || 'Pending';
+                const statusClass = status.toLowerCase().replace(/\s+/g, '-');
+                const categoryName = (req.category || 'Evacuation')
+                  .replace(/_/g, ' ')
+                  .replace(/\b\w/g, (letter) => letter.toUpperCase());
+                const hasCitizenFeedback = Boolean(req.citizen_verified_at);
+                const isDispatched = req.status === 'Dispatched';
+                const isFeedbackFormOpen = Boolean(feedbackForms[req.id]);
+                const selectedFeedback = feedbackSelections[req.id];
 
-            // Left accent color matches status
-            const leftBorderColor = isResolved
-              ? 'var(--status-stable, #10b981)'
-              : isDispatched
-                ? 'var(--color-terracotta, #8b3a2b)'
-                : '#ea580c';
-
-            const categoryName = (req.category || 'evacuation').replace('_', ' ');
-
-            return (
-              <article
-                key={req.id}
-                className="assistance-request-card"
-                style={{ borderLeftColor: leftBorderColor }}
-                aria-label={`Assistance Request #${req.id} - ${categoryName}`}
-              >
-                {/* ── Top Header Row ── */}
-                <div className="assistance-card-header">
-                  <div className="assistance-card-badges-row">
-                    {/* Status Pill Badge */}
-                    <span className={`request-pill-badge status-${(req.status || 'pending').toLowerCase()}`}>
-                      <span className="badge-bullet" aria-hidden="true" />
-                      <span>{req.status?.toUpperCase() || 'PENDING'}</span>
-                    </span>
-
-                    {/* Urgency Pill Badge */}
-                    <span className={`request-pill-badge urgency-${(req.urgency_level || 'high').toLowerCase()}`}>
-                      <span className="badge-bullet" aria-hidden="true" />
-                      <span>{req.urgency_level?.toUpperCase() || 'HIGH'}</span>
-                    </span>
-
-                    {/* Identifier and Time */}
-                    <span className="request-identifier-meta">
-                      Request #{req.id} • {formatRequestTime(req.created_at)}
-                    </span>
-                  </div>
-
-                  {/* Contact Phone (if provided) */}
-                  {req.contact_phone && (
-                    <div className="assistance-contact-phone" title="Contact Phone Number">
-                      <Phone size={14} color="#8b3a2b" aria-hidden="true" />
-                      <span>{req.contact_phone}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* ── Assistance Title ── */}
-                <h3 className="assistance-category-title">
-                  {categoryName.charAt(0).toUpperCase() + categoryName.slice(1)} Assistance ({req.headcount} {req.headcount === 1 ? 'Person' : 'People'})
-                </h3>
-
-                {/* ── Location Row ── */}
-                <p className="assistance-location-row">
-                  <MapPin size={14} color="#8b3a2b" style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }} aria-hidden="true" />
-                  <span>{req.location_description}</span>
-                </p>
-
-                {/* ── Special Notes / Needs Row (if provided) ── */}
-                {req.special_notes && (
-                  <p className="assistance-special-notes">
-                    <strong>Special Needs:</strong> {req.special_notes}
-                  </p>
-                )}
-
-                {/* ── Status Information Panel ── */}
-                {isPending && (
-                  <div className="assistance-status-banner status-banner-pending">
-                    <Clock size={20} color="#d97706" style={{ flexShrink: 0 }} aria-hidden="true" />
-                    <div className="status-banner-content">
-                      <strong className="status-banner-title">
-                        Request Submitted — Awaiting Review
-                      </strong>
-                      <span className="status-banner-desc">
-                        Your request has been sent to emergency teams in your zone.
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {isAcknowledged && (
-                  <div className="assistance-status-banner status-banner-acknowledged">
-                    <CheckCircle2 size={20} color="#16a34a" style={{ flexShrink: 0 }} aria-hidden="true" />
-                    <div className="status-banner-content">
-                      <strong className="status-banner-title" style={{ color: '#166534' }}>
-                        Request Acknowledged
-                      </strong>
-                      <span className="status-banner-desc" style={{ color: '#15803d' }}>
-                        Emergency teams have reviewed your request and are coordinating help.
-                        {req.acknowledged_at ? ` (Acknowledged at ${formatRequestTime(req.acknowledged_at)})` : ''}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {isResolved && (
-                  <div className="assistance-status-banner status-banner-resolved">
-                    <CheckCircle2 size={20} color="#16a34a" style={{ flexShrink: 0 }} aria-hidden="true" />
-                    <div className="status-banner-content">
-                      <strong className="status-banner-title" style={{ color: '#15803d' }}>
-                        Assistance Resolved
-                      </strong>
-                      <span className="status-banner-desc" style={{ color: '#166534' }}>
-                        {req.resolution_notes || 'Emergency response completed.'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* ── Actionable Dispatched Status Panel ── */}
-                {isDispatched && (
-                  <div className="assistance-dispatched-box">
-                    <div className="dispatched-header-row">
-                      <Truck size={20} color="#8b3a2b" style={{ flexShrink: 0 }} aria-hidden="true" />
-                      <div>
-                        <strong className="dispatched-title">
-                          Rescue Unit Dispatched: {req.dispatched_unit_notes || 'Response Team'}
-                        </strong>
-                        <span className="dispatched-meta">
-                          Dispatched at {formatRequestTime(req.dispatched_at || req.updated_at)}
+                return (
+                  <React.Fragment key={req.id}>
+                    <tr>
+                      <td className="assistance-request-number">#{req.id ?? '-'}</td>
+                      <td className="assistance-type-cell">{categoryName}{categoryName.toLowerCase().endsWith('assistance') ? '' : ' Assistance'}</td>
+                      <td className="assistance-people-cell">{req.headcount ?? '-'}</td>
+                      <td className="assistance-location-cell">{req.location_description || '-'}</td>
+                      <td className="assistance-needs-cell">{req.special_notes || '-'}</td>
+                      <td>
+                        <span className={`assistance-status-badge status-${statusClass}`}>
+                          {status === 'Resolved' ? <CheckCircle2 size={15} aria-hidden="true" /> : <Clock size={15} aria-hidden="true" />}
+                          <span>{status}</span>
                         </span>
-                      </div>
-                    </div>
-
-                    {hasVerifiedArrived ? (
-                      <div className="verification-success-alert">
-                        <CheckCircle2 size={18} color="#16a34a" style={{ flexShrink: 0 }} aria-hidden="true" />
-                        <div>
-                          <strong className="verification-success-title">
-                            You confirmed help has arrived.
-                          </strong>
-                          <span className="verification-success-time">
-                            Verified at {formatRequestTime(req.citizen_verified_at)}
-                            {req.citizen_verification_notes ? ` • "${req.citizen_verification_notes}"` : ''}
-                          </span>
-                        </div>
-                      </div>
-                    ) : hasVerifiedNotArrived ? (
-                      <div className="verification-pending-action">
-                        <div className="verification-not-arrived-alert">
-                          <AlertTriangle size={18} color="#dc2626" style={{ flexShrink: 0 }} aria-hidden="true" />
-                          <div>
-                            <strong className="not-arrived-title">
-                              You reported help has not arrived yet.
-                            </strong>
-                            <span className="not-arrived-desc">
-                              Emergency teams have been notified. If help arrives, update your confirmation below:
-                            </span>
+                        {status === 'Acknowledged' && (
+                          <div className="assistance-status-detail">
+                            {req.acknowledged_at
+                              ? `Acknowledged at ${formatRequestTime(req.acknowledged_at)}`
+                              : 'Emergency teams are coordinating a response.'}
                           </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          className="btn btn-success btn-sm"
-                          onClick={() => handleVerifyAssistanceArrival(req.id, true)}
-                          disabled={verifyingState[req.id]}
-                        >
-                          <CheckCircle2 size={14} />
-                          <span>Help Has Now Arrived</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="verification-prompt-section">
-                        <h4 className="verification-prompt-heading">
-                          <Radio size={16} color="#8b3a2b" aria-hidden="true" />
-                          <span>Has assistance reached your location?</span>
-                        </h4>
-                        <p className="verification-prompt-subtitle">
-                          Please confirm if emergency teams or supplies have arrived so responders can coordinate.
-                        </p>
-
-                        <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                          <input
-                            type="text"
-                            className="form-input"
-                            placeholder="Optional notes for responders..."
-                            style={{ fontSize: '0.85rem', padding: '7px 12px' }}
-                            value={verificationNotes[req.id] || ''}
-                            onChange={(e) => setVerificationNotes({ ...verificationNotes, [req.id]: e.target.value })}
-                          />
-                        </div>
-
-                        <div className="verification-action-buttons">
-                          <button
-                            type="button"
-                            className="btn btn-success"
-                            onClick={() => handleVerifyAssistanceArrival(req.id, true)}
-                            disabled={verifyingState[req.id]}
-                          >
-                            <CheckCircle2 size={16} />
-                            <span>Yes, Help Has Arrived</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            style={{ borderColor: 'rgba(220, 38, 38, 0.4)', color: '#dc2626' }}
-                            onClick={() => handleVerifyAssistanceArrival(req.id, false)}
-                            disabled={verifyingState[req.id]}
-                          >
-                            <AlertTriangle size={16} />
-                            <span>No, Help Has Not Arrived</span>
-                          </button>
-                        </div>
-                      </div>
+                        )}
+                        {status === 'Dispatched' && (
+                          <div className="assistance-status-detail">
+                            {req.dispatched_unit_notes || 'Response team dispatched'}
+                            {req.dispatched_at && ` • ${formatRequestTime(req.dispatched_at)}`}
+                          </div>
+                        )}
+                        {status === 'Resolved' && req.resolution_notes && (
+                          <div className="assistance-status-detail">{req.resolution_notes}</div>
+                        )}
+                      </td>
+                      <td className="assistance-time-cell">{formatRequestTime(req.created_at)}</td>
+                      <td className="assistance-contact-cell">
+                        {req.contact_phone ? <span><Phone size={14} aria-hidden="true" />{req.contact_phone}</span> : '-'}
+                      </td>
+                    </tr>
+                    {isDispatched && (
+                      <tr className="assistance-feedback-row">
+                        <td colSpan="8">
+                          {hasCitizenFeedback ? (
+                            <div className={`citizen-feedback-submitted ${req.citizen_verification_status === 'Assistance Not Arrived' ? 'is-negative' : 'is-positive'}`}>
+                              {req.citizen_verification_status === 'Assistance Arrived'
+                                ? <CheckCircle2 size={18} aria-hidden="true" />
+                                : <AlertTriangle size={18} aria-hidden="true" />}
+                              <div>
+                                <strong>{req.citizen_verification_status === 'Assistance Arrived' ? 'You confirmed that the team has arrived.' : 'You reported that the team has not arrived.'}</strong>
+                                <span>Submitted {formatRequestTime(req.citizen_verified_at)}{req.authority_feedback_review_status ? ` • ${req.authority_feedback_review_status}` : ''}</span>
+                                {req.citizen_verification_status === 'Assistance Not Arrived' && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    disabled={feedbackSubmitting[req.id]}
+                                    onClick={() => submitCitizenFeedback(req.id, 'yes')}
+                                  >
+                                    {feedbackSubmitting[req.id] ? 'Updating...' : 'Update: the team has arrived'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ) : isFeedbackFormOpen ? (
+                            <div className="citizen-feedback-form">
+                              <div className="citizen-feedback-question">
+                                <MessageSquare size={18} aria-hidden="true" />
+                                <div>
+                                  <h3>Has the emergency response team reached your location?</h3>
+                                </div>
+                              </div>
+                              <div className="citizen-feedback-options" role="radiogroup" aria-label="Response team arrival feedback">
+                                <button type="button" role="radio" aria-checked={selectedFeedback === 'yes'} className={`citizen-feedback-option yes ${selectedFeedback === 'yes' ? 'is-selected' : ''}`} onClick={() => setFeedbackSelections((current) => ({ ...current, [req.id]: 'yes' }))}>
+                                  <CheckCircle2 size={20} aria-hidden="true" /><span>Yes, the team has arrived.</span>
+                                </button>
+                                <button type="button" role="radio" aria-checked={selectedFeedback === 'no'} className={`citizen-feedback-option no ${selectedFeedback === 'no' ? 'is-selected' : ''}`} onClick={() => setFeedbackSelections((current) => ({ ...current, [req.id]: 'no' }))}>
+                                  <AlertTriangle size={20} aria-hidden="true" /><span>No, the team has not arrived.</span>
+                                </button>
+                              </div>
+                              <div className="citizen-feedback-actions">
+                                <button type="button" className="btn btn-outline" onClick={() => { setFeedbackForms((current) => ({ ...current, [req.id]: false })); setFeedbackSelections((current) => ({ ...current, [req.id]: null })); }}>Cancel</button>
+                                <button type="button" className="btn btn-primary" disabled={!selectedFeedback || feedbackSubmitting[req.id]} onClick={() => submitCitizenFeedback(req.id)}>
+                                  {feedbackSubmitting[req.id] ? 'Submitting...' : 'Submit Feedback'}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="citizen-feedback-prompt">
+                              <span>The response team has been dispatched.</span>
+                              <button type="button" className="btn btn-primary" onClick={() => setFeedbackForms((current) => ({ ...current, [req.id]: true }))}>
+                                <MessageSquare size={15} aria-hidden="true" /><span>Provide Feedback</span>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
                     )}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      ) : null}
+      </div>
 
       {/* ── Request Emergency Assistance Modal (Reusable Component) ── */}
       <AssistanceModal

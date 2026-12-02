@@ -123,6 +123,7 @@ export const api = {
   acknowledgeAssistance: (id) => request(`/assistance/${id}/acknowledge`, { method: 'POST' }),
   dispatchAssistance: (id, dispatchData = {}) => request(`/assistance/${id}/dispatch`, { method: 'POST', body: JSON.stringify(dispatchData) }),
   verifyAssistanceArrival: (id, verifyData) => request(`/assistance/${id}/verify-arrival`, { method: 'POST', body: JSON.stringify(verifyData) }),
+  reviewAssistanceFeedback: (id, reviewData) => request(`/assistance/${id}/review-feedback`, { method: 'POST', body: JSON.stringify(reviewData) }),
   resolveAssistance: (id, resolveData = {}) => request(`/assistance/${id}/resolve`, { method: 'POST', body: JSON.stringify(resolveData) }),
   updateAssistanceStatus: (id, updateData) => request(`/assistance/${id}/status`, { method: 'PATCH', body: JSON.stringify(updateData) }),
 

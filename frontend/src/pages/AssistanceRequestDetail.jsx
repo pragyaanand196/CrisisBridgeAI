@@ -49,6 +49,8 @@ export function AssistanceRequestDetail() {
 
   // Action loading for Acknowledge
   const [ackLoading, setAckLoading] = useState(false);
+  const [feedbackReviewLoading, setFeedbackReviewLoading] = useState(false);
+  const [feedbackReviewNotes, setFeedbackReviewNotes] = useState('');
 
   const loadRequest = useCallback(async (quiet = false) => {
     if (!requestId) return;
@@ -116,6 +118,31 @@ export function AssistanceRequestDetail() {
       addToast(err.message || 'Failed to acknowledge assistance request.', 'danger');
     } finally {
       setAckLoading(false);
+    }
+  };
+
+  const handleFeedbackReview = async () => {
+    if (!request || feedbackReviewLoading) return;
+    setFeedbackReviewLoading(true);
+    try {
+      const isArrival = request.citizen_verification_status === 'Assistance Arrived';
+      const reviewStatus = isArrival
+        ? 'Reviewed - Citizen Arrival Confirmed'
+        : 'Reviewed - Follow-up Action Taken';
+      const updated = await api.reviewAssistanceFeedback(request.id, {
+        review_status: reviewStatus,
+        review_notes: feedbackReviewNotes.trim() || (
+          isArrival
+            ? 'Authority reviewed the citizen arrival confirmation.'
+            : 'Authority acknowledged and recorded follow-up action for the non-arrival report.'
+        )
+      });
+      setRequest(updated);
+      addToast('Citizen arrival feedback has been reviewed and recorded.', 'success');
+    } catch (err) {
+      addToast(err.message || 'Failed to review citizen feedback.', 'danger');
+    } finally {
+      setFeedbackReviewLoading(false);
     }
   };
 
@@ -711,6 +738,54 @@ export function AssistanceRequestDetail() {
                 )}
               </p>
             </div>
+
+            {(isArrivalConfirmed || isArrivalNotReceived) && (
+              <div
+                style={{
+                  background: isArrivalNotReceived ? '#fef2f2' : '#f0fdf4',
+                  border: isArrivalNotReceived ? '1px solid #fecaca' : '1px solid #bbf7d0',
+                  borderRadius: '8px',
+                  padding: '0.85rem'
+                }}
+              >
+                <strong style={{ display: 'flex', alignItems: 'center', gap: 6, color: isArrivalNotReceived ? '#991b1b' : '#166534', fontSize: '0.9rem', marginBottom: '6px' }}>
+                  {isArrivalNotReceived ? <AlertTriangle size={15} /> : <CheckCircle2 size={15} />}
+                  <span>Citizen Arrival Feedback</span>
+                </strong>
+                {request.authority_feedback_review_status ? (
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: '#5c4a42' }}>
+                    <strong>{request.authority_feedback_review_status}</strong>
+                    {request.authority_feedback_review_notes && <span style={{ display: 'block', marginTop: 3 }}>{request.authority_feedback_review_notes}</span>}
+                    {request.authority_feedback_reviewed_at && <span style={{ display: 'block', color: '#786b63', marginTop: 3 }}>Reviewed at {new Date(request.authority_feedback_reviewed_at).toLocaleString()}</span>}
+                  </p>
+                ) : (
+                  <>
+                    <p style={{ margin: '0 0 0.65rem', fontSize: '0.82rem', color: '#5c4a42' }}>
+                      {isArrivalConfirmed
+                        ? 'Arrival Confirmed by Citizen – Awaiting Authority Review'
+                        : 'Urgent Follow-up Required – Citizen Reports Team Not Arrived'}
+                    </p>
+                    <textarea
+                      className="form-textarea"
+                      rows={2}
+                      placeholder={isArrivalConfirmed ? 'Authority review notes...' : 'Record follow-up action taken...'}
+                      value={feedbackReviewNotes}
+                      onChange={(event) => setFeedbackReviewNotes(event.target.value)}
+                      style={{ marginBottom: '0.65rem' }}
+                    />
+                    <button
+                      type="button"
+                      className={isArrivalConfirmed ? 'btn btn-success btn-sm' : 'btn btn-danger btn-sm'}
+                      onClick={handleFeedbackReview}
+                      disabled={feedbackReviewLoading}
+                    >
+                      {isArrivalConfirmed ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                      <span>{feedbackReviewLoading ? 'Recording...' : 'Acknowledge and Review Feedback'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* Step 4: Resolution */}
             <div

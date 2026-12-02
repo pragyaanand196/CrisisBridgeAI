@@ -270,6 +270,15 @@ export function AssistanceTriageTable({
                           <CheckCircle2 size={12} />
                           <span>Assistance Arrived</span>
                         </span>
+                          {req.authority_feedback_review_status ? (
+                            <div style={{ fontSize: '0.7rem', color: '#166534', marginTop: 2 }}>
+                              {req.authority_feedback_review_status}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.7rem', color: '#166534', marginTop: 2, fontWeight: 700 }}>
+                              Arrival Confirmed by Citizen – Awaiting Authority Review
+                            </div>
+                          )}
                         {req.citizen_verified_at && (
                           <div style={{ fontSize: '0.7rem', color: '#166534', marginTop: 2 }}>
                             Verified: {new Date(req.citizen_verified_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -293,7 +302,7 @@ export function AssistanceTriageTable({
                           <span>Assistance Not Arrived</span>
                         </span>
                         <div style={{ fontSize: '0.7rem', color: '#991b1b', marginTop: 2, fontWeight: 600 }}>
-                          Citizen reports assistance has not arrived
+                          Urgent Follow-up Required – Citizen Reports Team Not Arrived
                         </div>
                         {req.citizen_verification_notes && (
                           <div style={{ fontSize: '0.72rem', color: '#7f1d1d', marginTop: 2, fontStyle: 'italic' }}>

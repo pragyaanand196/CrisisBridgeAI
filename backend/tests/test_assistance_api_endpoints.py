@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 from fastapi.testclient import TestClient
 from backend.app.main import app
+from backend.app.config import settings
 from backend.app.database import SessionLocal
 from backend.app.models.user import User
 from backend.app.models.warning import Warning
@@ -15,10 +16,21 @@ from backend.app.services.auth_service import get_password_hash, create_access_t
 
 client = TestClient(app)
 
-def test_api_assistance_endpoints():
+def test_api_assistance_endpoints(monkeypatch):
     print("=" * 70)
     print("TESTING ASSISTANCE TRIAGE API ENDPOINTS (HTTP & RBAC)")
     print("=" * 70)
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    ai_status = client.get("/api/v1/assistance/ai-status")
+    assert ai_status.status_code == 200
+    assert ai_status.json()["active_provider"] == "none"
+    assert "api_key" not in ai_status.json()
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
+    configured_ai_status = client.get("/api/v1/assistance/ai-status")
+    assert configured_ai_status.status_code == 200
+    assert configured_ai_status.json()["active_provider"] == "gemini"
+    assert "api_key" not in configured_ai_status.json()
 
     db = SessionLocal()
     
@@ -216,6 +228,29 @@ def test_api_assistance_endpoints():
     assert "Boat Bravo" in verif_data["citizen_verification_notes"]
     print(f"  [OK] Citizen response-area verification persisted: 'Assistance Arrived'")
 
+    # [TEST 8b] Duplicate citizen feedback is rejected
+    duplicate = client.post(
+        f"/api/v1/assistance/{req_id}/verify-arrival",
+        json={"assistance_arrived": False, "citizen_feedback_notes": "Duplicate attempt"},
+        headers={"Authorization": f"Bearer {cit1_token}"}
+    )
+    assert duplicate.status_code == 409
+    print("  [OK] Duplicate citizen feedback rejected")
+
+    # [TEST 8c] Authority can review citizen feedback without resolving
+    review = client.post(
+        f"/api/v1/assistance/{req_id}/review-feedback",
+        json={
+            "review_status": "Reviewed - Citizen Arrival Confirmed",
+            "review_notes": "Authority reviewed the citizen arrival confirmation."
+        },
+        headers={"Authorization": f"Bearer {auth_token}"}
+    )
+    assert review.status_code == 200
+    assert review.json()["authority_feedback_review_status"] == "Reviewed - Citizen Arrival Confirmed"
+    assert review.json()["status"] == "Dispatched"
+    print("  [OK] Authority review persisted; official status remains Dispatched")
+
     # [TEST 9] Authority reviews evidence and resolves request
     print("\n[TEST 9] Authority resolves request via POST /api/v1/assistance/{id}/resolve...")
     res = client.post(
@@ -231,9 +266,87 @@ def test_api_assistance_endpoints():
     assert "Community Hall Shelter" in res_data["resolution_notes"]
     print(f"  [OK] Request #{req_id} successfully marked 'Resolved' with complete evidence")
 
+    # [TEST 10] Citizen reports that dispatched assistance has not arrived
+    no_arrival = client.post(
+        "/api/v1/assistance",
+        json=req_payload,
+        headers={"Authorization": f"Bearer {cit1_token}"}
+    )
+    assert no_arrival.status_code == 201
+    no_arrival_id = no_arrival.json()["id"]
+
+    ack_no_arrival = client.post(
+        f"/api/v1/assistance/{no_arrival_id}/acknowledge",
+        headers={"Authorization": f"Bearer {auth_token}"}
+    )
+    assert ack_no_arrival.status_code == 200
+    dispatch_no_arrival = client.post(
+        f"/api/v1/assistance/{no_arrival_id}/dispatch",
+        json={"dispatched_unit_notes": "NDRF follow-up team"},
+        headers={"Authorization": f"Bearer {auth_token}"}
+    )
+    assert dispatch_no_arrival.status_code == 200
+
+    citizen_no_arrival = client.post(
+        f"/api/v1/assistance/{no_arrival_id}/verify-arrival",
+        json={"assistance_arrived": False, "citizen_feedback_notes": "Team has not reached us."},
+        headers={"Authorization": f"Bearer {cit1_token}"}
+    )
+    assert citizen_no_arrival.status_code == 200
+    assert citizen_no_arrival.json()["status"] == "Dispatched"
+    assert citizen_no_arrival.json()["citizen_verification_status"] == "Assistance Not Arrived"
+    assert citizen_no_arrival.json()["authority_feedback_review_status"] == (
+        "Urgent Follow-up Required - Citizen Reports Team Not Arrived"
+    )
+
+    notifications = client.get(
+        "/api/v1/notifications",
+        headers={"Authorization": f"Bearer {auth_token}"}
+    )
+    assert notifications.status_code == 200
+    assert any(
+        item["assistance_request_id"] == no_arrival_id
+        and item["event_type"] == "CITIZEN_TEAM_NOT_ARRIVED"
+        for item in notifications.json()
+    )
+
+    authority_review = client.post(
+        f"/api/v1/assistance/{no_arrival_id}/review-feedback",
+        json={"review_status": "Reviewed - Follow-up Action Taken", "review_notes": "Dispatch escalated."},
+        headers={"Authorization": f"Bearer {auth_token}"}
+    )
+    assert authority_review.status_code == 200
+    assert authority_review.json()["status"] == "Dispatched"
+    assert authority_review.json()["authority_feedback_review_status"] == "Reviewed - Follow-up Action Taken"
+
+    citizen_update = client.post(
+        f"/api/v1/assistance/{no_arrival_id}/verify-arrival",
+        json={"assistance_arrived": True, "citizen_feedback_notes": "The response team has now arrived."},
+        headers={"Authorization": f"Bearer {cit1_token}"}
+    )
+    assert citizen_update.status_code == 200
+    assert citizen_update.json()["status"] == "Dispatched"
+    assert citizen_update.json()["citizen_verification_status"] == "Assistance Arrived"
+    assert citizen_update.json()["authority_feedback_review_status"] == (
+        "Arrival Confirmed - Awaiting Authority Review"
+    )
+    assert citizen_update.json()["authority_feedback_reviewed_at"] is None
+
+    notifications = client.get(
+        "/api/v1/notifications",
+        headers={"Authorization": f"Bearer {auth_token}"}
+    )
+    assert notifications.status_code == 200
+    assert any(
+        item["assistance_request_id"] == no_arrival_id
+        and item["event_type"] == "CITIZEN_ARRIVAL_CONFIRMED"
+        for item in notifications.json()
+    )
+    print("  [OK] Non-arrival feedback notified authority and citizen could update it when help arrived")
+
     # Cleanup temp actors & test request & warning
     print("\n[CLEANUP] Cleaning Up Temporary Test Records...")
-    db.query(AssistanceRequest).filter(AssistanceRequest.id == req_id).delete()
+    db.query(AssistanceRequest).filter(AssistanceRequest.id.in_([req_id, no_arrival_id])).delete(synchronize_session=False)
     if warn and warn.identifier == "WARN-API-TEST":
         db.query(ResponseZone).filter(ResponseZone.warning_id == warn.id).delete()
         db.query(Warning).filter(Warning.id == warn.id).delete()

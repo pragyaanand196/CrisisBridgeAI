@@ -41,11 +41,16 @@ frontend/.vite-temp/
 *backup*
 crisisbridge.db*
 backend/crisisbridge.db*
+*.dump
+*.sql.gz
+*_dump.sql
+dump*.sql
 
 # Environment and Secret Files
 .env
 .env.*
 !.env.example
+!frontend/.env.example
 backend/.env
 backend/.env.*
 !backend/.env.example
@@ -53,9 +58,16 @@ backend/.env.*
 *.key
 *.cert
 
+# Private uploads and runtime data
+uploads/
+private_uploads/
+backend/uploads/
+backend/private_uploads/
+
 # Logs
 logs/
 *.log
+*.tmp
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

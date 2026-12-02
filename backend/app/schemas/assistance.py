@@ -68,6 +68,23 @@ class AssistanceVerifyArrival(BaseModel):
 class AssistanceResolve(BaseModel):
     resolution_notes: Optional[str] = None
 
+class AssistanceFeedbackReview(BaseModel):
+    review_status: str
+    review_notes: Optional[str] = None
+
+    @field_validator("review_status")
+    @classmethod
+    def validate_review_status(cls, value: str) -> str:
+        allowed = {
+            "Arrival Confirmed - Awaiting Authority Review",
+            "Reviewed - Citizen Arrival Confirmed",
+            "Urgent Follow-up Required - Citizen Reports Team Not Arrived",
+            "Reviewed - Follow-up Action Taken"
+        }
+        if value not in allowed:
+            raise ValueError("Invalid assistance feedback review status.")
+        return value
+
 class AssistanceRequestOut(BaseModel):
     id: int
     warning_id: int
@@ -96,6 +113,10 @@ class AssistanceRequestOut(BaseModel):
     citizen_verification_status: Optional[str] = None
     citizen_verified_at: Optional[datetime] = None
     citizen_verification_notes: Optional[str] = None
+    authority_feedback_review_status: Optional[str] = None
+    authority_feedback_reviewed_by_id: Optional[int] = None
+    authority_feedback_reviewed_at: Optional[datetime] = None
+    authority_feedback_review_notes: Optional[str] = None
     
     # Resolution
     resolved_by_id: Optional[int] = None
